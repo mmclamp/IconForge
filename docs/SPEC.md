@@ -8,9 +8,10 @@
 ②签名密钥由用户在本机生成/导入，不内嵌私钥；③不加壳、不做盗版校验。
 
 ## 模块
-- `app/` 制作端，包名 `com.mmclamp.iconforge`，minSdk 26，target/compileSdk 35。
+- `app/` 制作端，包名 `com.mmclamp.iconforge`，minSdk 26，target/compileSdk 37。
   技术栈更正（2026-12-31）：与 PLAN.md/DESIGN.md/README 对齐，UI 层采用 **Kotlin + Jetpack Compose + Material 3**；
-  打包引擎保持**纯 Java**（JVM 可测）。唯一第三方依赖：`com.android.tools.build:apksig`（官方签名库）。
+  打包引擎保持**纯 Java**（JVM 可测）。第三方依赖：`com.android.tools.build:apksig`（官方签名库）、
+  `top.yukonga.miuix.kmp:miuix-blur`（液态玻璃背景采样与透镜折射，API < 33 自动降级）。
 - `template/` 图标包模板，包名 `com.mmclamp.iconforge.template`，minSdk 26，纯 Java + 框架 View，零依赖。
   构建时把 template 的 unsigned release APK 拷进 app 的 `assets/template.apk`（Gradle task 自动完成）。
 
@@ -27,8 +28,10 @@
    - 图标：网格展示，导入 PNG（可多选），点选查看/删除/改名。
    - 适配：已适配列表（应用名+组件+对应图标），为图标选择已安装应用进行适配，未适配应用提示。
    - 外观：包名、作者、描述、版本名/号、应用包名（applicationId）、启动图标、遮罩 iconback/mask/upon、缩放 factor、申请邮箱。
-   - 导出：导出前检查清单（图标数、适配数、包名合法性、签名状态），导出按钮，进度四步（检查模板→注入资源→打包对齐→签名），完成后保存到用户选择位置并可直接安装。
+   - 导出：导出前检查清单（图标数、适配数、包名合法性、签名状态），导出按钮，进度四步（检查模板→注入资源→打包对齐→签名），完成后写入应用内 exports 目录，列表管理（高亮刚导出的、行内分享 / 直接安装 / 删除）。
 3. 签名身份：首次导出自动生成 RSA 2048 密钥保存在应用私有目录；设置页可查看指纹、导出/导入 keystore（PKCS12）。
+4. 设置页：底栏样式（液态玻璃 / M3）、主题（跟随系统 / 浅色 / 深色）、强调色、开源致谢。
+5. 导入：支持导入社区图标包 APK（解析 drawable 与 appfilter.xml 建包）、从已安装的图标包应用导入。
 
 ## 数据存储（制作端私有目录）
 `packs/<packId>/pack.json`（名称/作者/描述/版本/包名/缩放/邮箱）、
@@ -45,7 +48,7 @@ JSON 用 org.json（框架自带）。
   assets/appfilter.xml、assets/drawable.xml 明文占位、drawable-nodpi/placeholder.png、
   mipmap/ic_launcher.png、字符串 app_name/author/version/description/
   main_title/request_email/template_flag=iconforge。
-- 不声明 INTERNET；仅 QUERY_ALL_PACKAGES（申请页扫描应用需要，targetSdk 35 需声明 queries 或该权限，模板用 QUERY_ALL_PACKAGES 并在 README 说明）。
+- 不声明 INTERNET；仅 QUERY_ALL_PACKAGES（申请页扫描应用需要，targetSdk 37 需声明 queries 或该权限，模板用 QUERY_ALL_PACKAGES 并在 README 说明）。
 
 ## 打包引擎（app 内，纯 Java，可 JVM 单测）
 输入：模板 APK 字节、Pack 数据、图标/遮罩文件、签名密钥。
@@ -63,13 +66,13 @@ JSON 用 org.json（框架自带）。
 6. ZipAlignWriter：自写 ZIP 写入器，resources.arsc 与 .so 用 Stored 并以 extra field 填充
    对齐到 4 字节（.so 4096），其余 Deflate。
 7. apksig 签名 v1+v2+v3，minSdk 26。
-输出：签名 APK 文件；制作端经 SAF 写出并可调起安装。
+输出：签名 APK 文件；写入制作端私有 exports 目录，支持行内分享与调起系统安装器直接安装。
 
 drawable 命名：图标名转安全名（小写字母数字下划线，中文用 icon_<id> 兜底），重名加后缀。
 组件清洗：仅保留 [0-9A-Za-z._$/{}]。
 
 ## 仓库与 CI
-- GitHub 仓库 `mmclamp/icon-pack-creator`（先私有，可改公开）。
+- GitHub 仓库 `mmclamp/IconForge`（先私有，可改公开）。
 - GitHub Actions：push/PR 时 JDK17 构建 app+template、跑 JVM 单测、上传 APK artifact；
   tag v* 时建 Release 附 APK。
 - README：产品介绍、截图位（Figma 链接）、架构图（文字）、构建方法、与调研样本的异同、安全说明（密钥自持）。

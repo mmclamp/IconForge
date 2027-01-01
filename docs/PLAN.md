@@ -38,11 +38,11 @@
 
 | 模块 | 说明 | 状态 |
 |---|---|---|
-| `engine/` 打包引擎 | 纯 Java、JVM 可测：ArscEditor / AxmlEditor / StringPool / ZipAlignWriter / PackExporter / SigningIdentity | ✅ 已完成，单测 + 集成测试通过 |
+| `engine/` 打包引擎 | 纯 Java、JVM 可测：ArscEditor / AxmlEditor / StringPool / ZipAlignWriter / PackExporter / SigningIdentity / IconPackApkParser | ✅ 已完成，单测 + 集成测试通过 |
 | UI 设计 | Figma：设计系统 + 制作端 4 屏 + 模板端 2 屏 | ✅ 已完成 |
-| `app/` 制作端 | Kotlin + Jetpack Compose + Material Design，包名 `com.mmclamp.iconforge`，minSdk 26 / targetSdk 35 | 🚧 待开发 |
-| `template/` 图标包模板 | 轻量模板 App，构建时把其 APK 拷入制作端 `assets/template.apk` | 🚧 待开发 |
-| CI | GitHub Actions：构建 + 单测 + artifact，tag 触发 Release | 🚧 待配置 |
+| `app/` 制作端 | Kotlin + Jetpack Compose + Material 3，包名 `com.mmclamp.iconforge`，minSdk 26 / targetSdk 37 | ✅ 已完成（真机验证通过） |
+| `template/` 图标包模板 | 轻量模板 App，构建时把其 APK 拷入制作端 `assets/template.apk` | ✅ 已完成（真机验证通过） |
+| CI | GitHub Actions：构建 + 单测 + artifact，tag 触发 Release | ✅ 已配置（ci.yml） |
 
 ## 4. 制作端功能方案
 
@@ -54,7 +54,7 @@
    - 适配：为图标绑定已安装应用的组件（包名 + Activity），未适配应用提示；
    - 外观：名称/作者/描述/版本/应用包名/启动图标/遮罩（iconback、iconmask、
      iconupon）/缩放 factor/申请邮箱；
-   - 导出：导出前检查清单、四步进度、SAF 保存、导出后可直接安装；
+   - 导出：导出前检查清单、四步进度、写入应用内 exports 目录、导出后列表内可直接安装/分享；
 3. **签名身份**：首次导出自动生成 RSA 2048 密钥存应用私有目录；可查看指纹、
    导出/导入 PKCS12 keystore。
 
@@ -97,9 +97,9 @@
 2. ✅ Figma 设计系统 + 制作端/模板端共 7 屏；
 3. ✅ 打包引擎 + 单测 + 真实模板集成测试（改包名、中文名、双份 appfilter、
    对齐、v1+v2+v3 签名全链路）；
-4. 🚧 制作端 App（Compose）+ 模板模块，本地构建出可安装 APK；
-5. 🚧 GitHub Actions CI + Release；
-6. ⏳ 真机验证：导出示例图标包，在主流启动器上验证识别与应用；
+4. ✅ 制作端 App（Compose）+ 模板模块，本地构建出可安装 APK；
+5. ✅ GitHub Actions CI + Release；
+6. 🚧 真机验证：导出→安装已在真机全链路跑通（v0.5.3），主流启动器识别与应用待逐个验证；
 7. ⏳ 迭代：动态日历图标、OnePlus 动态时钟/天气、多遮罩、自动分类。
 
 ## 8. 验收标准
@@ -139,15 +139,17 @@ iOS 风格的悬浮玻璃胶囊导航栏。
 - **玻璃效果链**（顺序不可换）：饱和度 1.5（vibrancy）→ 4dp 模糊 →
   AGSL 圆角矩形 SDF 边缘折射（lens，24dp）→ 40% 不透明表面色 →
   边缘高光描边（双光源，白色 12%）。
-- **指示器为第二块玻璃**：高 56dp、宽 = 单 Tab 宽；背景叠加“隐形 Tab 层”
-  （Tab 以强调色渲染、alpha=0 录制成图层），滑到哪个 Tab 透出的图标文字
-  就变强调色（本产品用珊瑚橙 #FF5C38）。
-- **交互物理**：指示器可拖拽，阻尼弹簧跟随、松手吸附最近 Tab；
-  按压时折射/色散/内阴影拉满、Tab 放大 1.2 倍，静止时收敛；
-  滑动速度参与形变（横向拉伸、纵向压扁）；拖过头有 4dp 橡皮筋回弹；
-  边缘高光方向随设备重力倾斜旋转（量化 3° 步进）。
-- **页面切换联动**：Tab 切换与页面滑动（Pager）双向同步，指示器位置
-  随页面进度连续移动，而非跳变。
+- **指示器为第二块玻璃**：高 56dp、宽 = 单 Tab 宽；强调色 16% 玻璃面 +
+  高光描边，滑到哪个 Tab 其图标文字变强调色（本产品默认珊瑚橙 #FF5C38，
+  强调色可在设置页更换）。
+- **交互物理（v2）**：拖动时指示器由内部弹簧接管，
+  snapTo 直接贴手（pill 中心正对手指）、槽位中点翻选、边缘 7dp 指数橡皮筋；
+  五段弹簧：REACH(起手够向按下处) / FOLLOW(已弃用，改直连) / GLIDE(松手落位) /
+  LIFT(按下压扁回弹) / SET_DOWN(落定)；页面内容松手才切换，拖动过程只做高亮预览。
+- **页面切换联动**：内容区 Pager 滑动时指示器位置随页面进度连续移动；
+  底栏点击/拖动松手则页面跟随落位。
+- **FAB 液态按压**：全部 FAB 按下压扁至 0.92、松手 MediumBouncy 回弹，
+  仅液态玻璃模式生效；M3 模式保留 Material 默认波纹。
 
 ### 依赖与降级
 

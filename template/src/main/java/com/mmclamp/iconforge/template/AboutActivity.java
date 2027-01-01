@@ -53,6 +53,13 @@ public class AboutActivity extends Activity {
         addInfoLine(info, Ui.string(this, "author") + " · v" + Ui.string(this, "version"));
         String desc = Ui.string(this, "description");
         if (!desc.isEmpty()) addInfoLine(info, desc);
+        // MIT 许可声明：模板代码嵌入导出 APK 分发，副本须携带本声明
+        TextView lic = new TextView(this);
+        lic.setText("模板框架 © 2026 mmclamp · MIT License");
+        lic.setTextSize(11);
+        lic.setTextColor(Ui.muted(this));
+        lic.setPadding(0, Ui.dp(this, 8), 0, 0);
+        info.addView(lic);
         root.addView(info);
 
         // 申请区标题

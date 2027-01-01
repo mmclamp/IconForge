@@ -13,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mmclamp.iconforge.data.ThemeMode
+import com.mmclamp.iconforge.ui.CreditsScreen
 import com.mmclamp.iconforge.ui.MainViewModel
 import com.mmclamp.iconforge.ui.PackEditorScreen
 import com.mmclamp.iconforge.ui.PackListScreen
@@ -44,13 +45,20 @@ class MainActivity : ComponentActivity() {
                 val pack by viewModel.currentPack.collectAsStateWithLifecycle()
                 // 设置页导航状态（旋转后保留）
                 var showSettings by rememberSaveable { mutableStateOf(false) }
+                var showCredits by rememberSaveable { mutableStateOf(false) }
 
-                // 返回键：编辑器 → 首页；设置页 → 首页
-                BackHandler(enabled = pack != null || showSettings) {
-                    if (showSettings) showSettings = false else viewModel.closePack()
+                // 返回键：致谢页 → 设置页 → 编辑器 → 首页
+                BackHandler(enabled = pack != null || showSettings || showCredits) {
+                    when {
+                        showCredits -> showCredits = false
+                        showSettings -> showSettings = false
+                        else -> viewModel.closePack()
+                    }
                 }
 
-                if (showSettings) {
+                if (showCredits) {
+                    CreditsScreen(onBack = { showCredits = false })
+                } else if (showSettings) {
                     val useLiquidGlass by viewModel.useLiquidGlass.collectAsStateWithLifecycle()
                     SettingsScreen(
                         useLiquidGlass = useLiquidGlass,
@@ -59,6 +67,7 @@ class MainActivity : ComponentActivity() {
                         onSetThemeMode = viewModel::setThemeMode,
                         accentKey = accentKey,
                         onSetAccentKey = viewModel::setAccentKey,
+                        onOpenCredits = { showCredits = true },
                         onBack = { showSettings = false },
                     )
                 } else if (pack == null) {

@@ -145,20 +145,30 @@
   depthEffect + chromaticAberration 0.5）→ surface 40% 不透明 →
   双光源白色 12% 边缘高光描边。指示器为第二块玻璃，折射背后内容。
 - **模板端（零依赖纯 Java/View）**：保持同一悬浮胶囊 + 第二块指示器的观感与手感，
-  用 40% 白胶囊 + 白色 12% 描边 + elevation 8dp 投影 +
-  黑色 10% 指示器等价实现，**不引入 miuix-blur 等外部依赖**
+  用半透明白胶囊（亮 40% / 暗 25%）+ 高光描边（亮 12% / 暗 24%）+
+  elevation 8dp 投影 + 指示器（亮 黑 10% / 暗 白 20%）等价实现，
+  随右上角 🌛/☀️ 明暗切换联动（`Ui` 色板，SharedPreferences 持久化），
+  **不引入 miuix-blur 等外部依赖**
   （`template/.../NavBar.java` + `res/drawable/nav_ic_*.xml`）。
 
 ### 7.3 交互物理（Q 弹）
 
-- 指示器跟随：`spring(DampingRatioMediumBouncy, StiffnessMediumLow)`；
-  模板端 `OvershootInterpolator(1.5f)` / 280ms
-- 选中内容缩放：`spring(dampingRatio = 0.6f, stiffness = 380f)` 至 1.15x，
-  按压 1.10x；模板端 `OvershootInterpolator(1.6f)` / 260ms 至 1.15x
+- 指示器跟随（v2 贴手手感）：按住底栏拖动时 snapTo 直接贴手
+  （pill 中心正对手指、槽位中点翻选、边缘 7dp 指数橡皮筋），起手 REACH
+  弹簧够向按下处、松手 GLIDE 落位；内容区 Pager 滑动时按 Pager 连续进度
+  1:1 跟随；拖动过程只做高亮预览，页面内容松手才切换
+- 模板端 `OvershootInterpolator(2f)`：指示器滑动 280ms + 拉伸 morph 300ms、
+  选中缩放 260ms；按下压扁至 0.92（90ms）松手过冲回弹
+- 选中内容缩放：`spring(dampingRatio = 0.6f, stiffness = 380f)` 至 1.15x
+- FAB 液态按压：按下压扁至 0.92、松手 MediumBouncy 过冲回弹；仅液态玻璃
+  模式生效，M3 模式保留 Material 默认波纹（`ui/FabLiquid.kt`）
 - 触感反馈：`HapticFeedbackType.TextHandleMove`（模板端 API 27+ 同常量，
   更低版本退回 `KEYBOARD_TAP`）
-- 模板端切页延迟 180ms 再 `startActivity`，让 Q 弹反馈完整可见；
-  导航使用 `CLEAR_TOP | SINGLE_TOP`，主页始终留在返回栈底
+- 模板端切页延迟 180ms 再 `startActivity` 并 `finish()` 当前页（目标页全新
+  构建；复用栈底 Activity 会让导航选中态过期，再点原 Tab 被
+  `idx==activeIndex` 吞掉），转场为交叉溶解：新页 0.96→1 缩放淡入、旧页
+  保持不透明垫底（`res/anim/page_enter.xml` / `page_hold.xml`），淡出旧页
+  会露出黑底造成亮色主题下「一闪一闪」
 
 ### 7.4 色彩、降级与无障碍
 

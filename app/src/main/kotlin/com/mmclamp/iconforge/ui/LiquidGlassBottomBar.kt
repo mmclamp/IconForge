@@ -88,7 +88,7 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 /** 底栏 Tab 规格：文案 + 图标。 */
 data class BottomTab(val label: String, val icon: ImageVector)
 
-/** iOS 高光描边：双光源边缘光，让玻璃轮廓像真玻璃一样折射环境光。 */
+/** 玻璃高光描边：双光源边缘光，让玻璃轮廓像真玻璃一样折射环境光。 */
 private val IosEdgeSpecular = EdgeStroke(
     width = 1.dp,
     bevel = 2.dp,
@@ -215,7 +215,7 @@ private fun LiquidGlassSegmentedTabs(
     val containerColor = Surface.copy(alpha = if (blurEnabled) 0.26f else 1f)
     // Accent 是 @Composable getter，先读成局部值供 draw lambda 使用
     val accent = Accent
-    // 跟手拖动状态:按住胶囊时指示器显示由内部弹簧接管（showInternal），
+    // 跟手拖动状态：按住胶囊时指示器显示由内部弹簧接管（showInternal），
     // 位置以高刚度临界阻尼弹簧跟手（FOLLOW）；松手 GLIDE 落位，等 Pager 收敛后无缝交还。
     // dragNearest 记录起手/经过的 Tab（触觉反馈），松手上报落点。
     var dragNearest by remember { mutableIntStateOf(selected) }

@@ -63,6 +63,7 @@ fun SettingsScreen(
     onSetThemeMode: (ThemeMode) -> Unit,
     accentKey: String,
     onSetAccentKey: (String) -> Unit,
+    onOpenCredits: () -> Unit,
     onBack: () -> Unit,
 ) {
     Column(
@@ -167,8 +168,32 @@ fun SettingsScreen(
             onClick = { onSetUseLiquidGlass(false) },
         )
 
+        SectionHeader("致谢", "本项目依赖的开源项目与许可证")
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp)
+                .background(Surface, RoundedCornerShape(14.dp))
+                .border(1.dp, Line, RoundedCornerShape(14.dp))
+                .clickable { onOpenCredits() }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("开源依赖", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
+                Text(
+                    "构建依赖的开源项目与许可证，点击查看",
+                    fontSize = 12.sp,
+                    color = Muted,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            Text("›", fontSize = 18.sp, color = Muted)
+        }
+
         Text(
-            "IconForge v0.5 · 设置保存在本机，卸载应用后重置",
+            "IconForge v0.5.3 · 设置保存在本机，卸载应用后重置",
             fontSize = 11.sp,
             color = Muted,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp),
