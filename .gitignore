@@ -1,0 +1,11 @@
+# 构建产物
+build/
+.gradle/
+local.properties
+
+# IDE
+.idea/
+*.iml
+
+# 模板 APK 由构建自动生成，不入库
+app/src/main/assets/template.apk

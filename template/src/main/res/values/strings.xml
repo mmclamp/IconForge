@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 占位字符串：导出时由引擎 ArscEditor 重写 -->
+    <string name="app_name">IconForge 图标包</string>
+    <string name="author">IconForge</string>
+    <string name="version">1.0</string>
+    <string name="description">由 IconForge 图标工坊生成</string>
+    <string name="main_title">图标</string>
+    <string name="request_email">iconforge@example.com</string>
+    <string name="num_wallpapers">1</string>
+    <string name="template_flag">iconforge</string>
+</resources>

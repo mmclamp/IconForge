@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 二进制占位 appfilter：引擎注入时克隆 item 节点追加 -->
+<resources>
+    <item name="placeholder" component="com.mmclamp.iconforge.template/.MainActivity" drawable="placeholder" />
+    <scale factor="1.0" />
+</resources>
