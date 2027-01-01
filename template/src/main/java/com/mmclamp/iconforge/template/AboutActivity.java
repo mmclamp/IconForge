@@ -3,132 +3,213 @@ package com.mmclamp.iconforge.template;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.graphics.drawable.Drawable;
+import android.content.pm.ResolveInfo;
 import android.net.Uri;
 import android.os.Bundle;
-import android.text.TextUtils;
-import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.CheckBox;
+import android.widget.BaseAdapter;
+import android.widget.Button;
+import android.widget.CheckedTextView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
+import android.widget.ListView;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import org.xmlpull.v1.XmlPullParser;
+
+import java.io.InputStream;
+import java.text.Collator;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * T3 关于与申请：包信息卡 + 未适配应用勾选列表 + 邮件申请。
- * 扫描应用依赖 QUERY_ALL_PACKAGES（targetSdk 35 下 Manifest 已声明）。
+ * 只列出有桌面入口且尚未出现在 assets/appfilter.xml 中的应用；
+ * 扫描应用依赖 QUERY_ALL_PACKAGES（Manifest 已声明并说明理由）。
  */
 public class AboutActivity extends Activity {
 
     static final int COL = 0xFF1C1917;
-    static final int MUTED = 0xFF78716C;
     static final int ACCENT = 0xFFFF5C38;
 
-    private final List<String> selected = new ArrayList<>();
+    private ListView list;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        ScrollView scroll = new ScrollView(this);
+        int pad = Ui.dp(this, 20);
+
+        // ── 可滚动内容 ──
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(20);
-        root.setPadding(pad, dp(32), pad, pad);
-        root.setBackgroundColor(0xFFFAF6F0);
+        root.setPadding(pad, Ui.dp(this, 16), pad, pad);
 
-        // ── 包信息卡 ──
+        // 包信息卡
         LinearLayout info = card();
-        addInfoLine(info, getString(getIdentifier("app_name")));
-        addInfoLine(info, getString(getIdentifier("author")) + " · v"
-                + getString(getIdentifier("version")));
-        String desc = getString(getIdentifier("description"));
-        if (!TextUtils.isEmpty(desc)) addInfoLine(info, desc);
+        addInfoLine(info, Ui.string(this, "app_name"));
+        addInfoLine(info, Ui.string(this, "author") + " · v" + Ui.string(this, "version"));
+        String desc = Ui.string(this, "description");
+        if (!desc.isEmpty()) addInfoLine(info, desc);
         root.addView(info);
 
-        // ── 申请区标题 ──
+        // 申请区标题
         TextView t = new TextView(this);
         t.setText("申请适配");
         t.setTextSize(20);
         t.setTypeface(null, android.graphics.Typeface.BOLD);
         t.setTextColor(COL);
-        t.setPadding(0, dp(24), 0, dp(8));
+        t.setPadding(0, Ui.dp(this, 24), 0, Ui.dp(this, 8));
         root.addView(t);
 
-        // ── 未适配应用列表（不在 drawable.xml 组件清单里的应用）──
-        LinearLayout list = card();
-        int added = 0;
-        PackageManager pm = getPackageManager();
-        List<android.content.pm.ApplicationInfo> apps =
-                pm.getInstalledApplications(PackageManager.GET_META_DATA);
-        for (android.content.pm.ApplicationInfo ai : apps) {
-            String label = String.valueOf(pm.getApplicationLabel(ai));
-            String pkg = ai.packageName;
-            if (pkg.equals(getPackageName())) continue;
-            CheckBox cb = new CheckBox(this);
-            cb.setText(label + "  (" + pkg + ")");
-            cb.setTextSize(13);
-            cb.setTextColor(COL);
-            cb.setOnCheckedChangeListener((b, c) -> {
-                if (c) selected.add(pkg);
-                else selected.remove(pkg);
-            });
-            list.addView(cb);
-            added++;
-            if (added >= 50) break; // 控制列表规模
-        }
-        if (added == 0) addInfoLine(list, "未发现可申请的应用");
-        root.addView(list);
+        // 未适配应用列表（ListView 自带复用与勾选状态保存，无条数上限）
+        final List<String[]> apps = findUnadaptedApps();
+        TextView hint = new TextView(this);
+        hint.setText(apps.isEmpty() ? "所有应用均已适配" : "勾选需要的应用后发送申请（共 " + apps.size() + " 个）");
+        hint.setTextSize(13);
+        hint.setTextColor(0xFF78716C);
+        hint.setPadding(0, 0, 0, Ui.dp(this, 8));
+        root.addView(hint);
 
-        // ── 发送申请 ──
-        String email = getString(getIdentifier("request_email"));
-        TextView btn = new TextView(this);
+        list = new ListView(this);
+        list.setItemsCanFocus(false);
+        list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
+        list.setAdapter(new BaseAdapter() {
+            @Override public int getCount() { return apps.size(); }
+            @Override public String[] getItem(int i) { return apps.get(i); }
+            @Override public long getItemId(int i) { return i; }
+            @Override public boolean hasStableIds() { return true; }
+            @Override public View getView(int i, View convertView, ViewGroup parent) {
+                CheckedTextView v = convertView == null
+                        ? (CheckedTextView) LayoutInflater.from(AboutActivity.this)
+                                .inflate(R.layout.request_item, parent, false)
+                        : (CheckedTextView) convertView;
+                String[] a = apps.get(i);
+                v.setText(a[0] + "\n" + a[1]);
+                return v;
+            }
+        });
+        // 高度取「最多 6 行」：列表内部自身滚动，避免把页面撑得过长
+        root.addView(list, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52 * 6)));
+
+        // 发送申请
+        Button btn = new Button(this);
         btn.setText("发送申请");
         btn.setTextColor(0xFFFFFFFF);
-        btn.setTextSize(15);
-        btn.setGravity(Gravity.CENTER);
-        btn.setPadding(0, dp(14), 0, dp(14));
-        android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
-        gd.setColor(ACCENT);
-        gd.setCornerRadius(dp(16));
-        btn.setBackground(gd);
+        btn.setAllCaps(false);
+        btn.setBackground(makeRoundRect(ACCENT, 16));
+        btn.setOnClickListener(v -> sendRequest());
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bp.topMargin = dp(20);
-        btn.setOnClickListener(v -> sendRequest(email));
+        bp.topMargin = Ui.dp(this, 20);
         root.addView(btn, bp);
 
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.addView(root);
-        setContentView(scroll);
+
+        // ── 外层：内容 + 底部导航 ──
+        LinearLayout outer = new LinearLayout(this);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setBackgroundColor(0xFFFAF6F0);
+        outer.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        outer.addView(NavBar.create(this, 2));
+        Ui.applySystemBarsPadding(outer);
+        setContentView(outer);
     }
 
-    private void sendRequest(String email) {
+    private android.graphics.drawable.GradientDrawable makeRoundRect(int color, int radiusDp) {
+        android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
+        gd.setColor(color);
+        gd.setCornerRadius(Ui.dp(this, radiusDp));
+        return gd;
+    }
+
+    /** 有桌面入口、且未出现在 assets/appfilter.xml 中的应用，按应用名排序。 */
+    private List<String[]> findUnadaptedApps() {
+        PackageManager pm = getPackageManager();
+        Set<String> adapted = adaptedPackages();
+        Map<String, String> byPackage = new HashMap<>();
+        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        for (ResolveInfo ri : pm.queryIntentActivities(launcher, 0)) {
+            String pkg = ri.activityInfo.packageName;
+            if (pkg.equals(getPackageName()) || adapted.contains(pkg)) continue;
+            CharSequence label = pm.getApplicationLabel(ri.activityInfo.applicationInfo);
+            byPackage.putIfAbsent(pkg, label == null ? pkg : label.toString());
+        }
+        List<String[]> out = new ArrayList<>();
+        for (Map.Entry<String, String> e : byPackage.entrySet()) {
+            out.add(new String[]{e.getValue(), e.getKey()});
+        }
+        Collator collator = Collator.getInstance();
+        out.sort((a, b) -> collator.compare(a[0], b[0]));
+        return out;
+    }
+
+    /** 解析明文 assets/appfilter.xml，收集已适配的包名。 */
+    private Set<String> adaptedPackages() {
+        Set<String> out = new HashSet<>();
+        try (InputStream in = getAssets().open("appfilter.xml")) {
+            XmlPullParser p = android.util.Xml.newPullParser();
+            p.setInput(in, "UTF-8");
+            int e;
+            while ((e = p.next()) != XmlPullParser.END_DOCUMENT) {
+                if (e == XmlPullParser.START_TAG && "item".equals(p.getName())) {
+                    String c = p.getAttributeValue(null, "component");
+                    if (c != null && c.startsWith("ComponentInfo{")) {
+                        String rest = c.substring("ComponentInfo{".length());
+                        int slash = rest.indexOf('/');
+                        out.add(slash > 0 ? rest.substring(0, slash) : rest);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            android.util.Log.w("IconForgeTemplate", "读取 assets/appfilter.xml 失败", e);
+        }
+        return out;
+    }
+
+    private void sendRequest() {
+        List<String> selected = new ArrayList<>();
+        for (long id : list.getCheckedItemIds()) {
+            selected.add(((String[]) list.getItemAtPosition((int) id))[1]);
+        }
+        if (selected.isEmpty()) {
+            toast("请先勾选要申请的应用");
+            return;
+        }
+        String email = Ui.string(this, "request_email").trim();
+        if (email.isEmpty()) {
+            toast("该图标包未提供申请邮箱");
+            return;
+        }
         StringBuilder body = new StringBuilder();
-        body.append("包名：").append(getString(getIdentifier("app_name"))).append('\n');
-        body.append("版本：").append(getString(getIdentifier("version"))).append('\n');
+        body.append("包名：").append(Ui.string(this, "app_name")).append('\n');
+        body.append("版本：").append(Ui.string(this, "version")).append('\n');
         body.append("申请适配以下应用：\n");
         for (String pkg : selected) body.append("- ").append(pkg).append('\n');
         Intent i = new Intent(Intent.ACTION_SENDTO);
         i.setData(Uri.parse("mailto:" + email));
-        i.putExtra(Intent.EXTRA_SUBJECT, "[" + getString(getIdentifier("app_name")) + "] 图标适配申请");
+        i.putExtra(Intent.EXTRA_SUBJECT, "[" + Ui.string(this, "app_name") + "] 图标适配申请");
         i.putExtra(Intent.EXTRA_TEXT, body.toString());
         try {
             startActivity(Intent.createChooser(i, "发送申请"));
-        } catch (Exception ignore) { }
+        } catch (Exception e) {
+            toast("没有可用的邮件应用");
+        }
     }
 
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(16), dp(16), dp(16), dp(16));
-        android.graphics.drawable.GradientDrawable gd = new android.graphics.drawable.GradientDrawable();
-        gd.setColor(0xFFFFFFFF);
-        gd.setCornerRadius(dp(20));
-        gd.setStroke(dp(1), 0xFFEDE6DC);
-        c.setBackground(gd);
+        c.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16));
+        c.setBackground(makeRoundRect(0xFFFFFFFF, 20));
         return c;
     }
 
@@ -137,12 +218,11 @@ public class AboutActivity extends Activity {
         v.setText(text);
         v.setTextSize(15);
         v.setTextColor(COL);
-        v.setPadding(0, dp(4), 0, dp(4));
+        v.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
         card.addView(v);
     }
 
-    int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
-    int getIdentifier(String name) {
-        return getResources().getIdentifier(name, "string", getPackageName());
+    private void toast(String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }
 }

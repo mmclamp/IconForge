@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 明文占位 appfilter（assets 双份兼容不同启动器，导出时同步重写） -->
+<!-- 明文占位 appfilter（assets 双份兼容不同启动器，导出时引擎整体重写）。顺序与 res/xml 版一致。 -->
 <resources>
-    <item name="placeholder" component="com.mmclamp.iconforge.template/.MainActivity" drawable="placeholder" />
     <scale factor="1.0" />
+    <item name="placeholder" component="com.mmclamp.iconforge.template/.MainActivity" drawable="placeholder" />
 </resources>

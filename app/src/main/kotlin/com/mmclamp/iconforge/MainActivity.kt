@@ -2,46 +2,79 @@ package com.mmclamp.iconforge
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import com.mmclamp.iconforge.data.Pack
-import com.mmclamp.iconforge.data.PackRepository
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mmclamp.iconforge.data.ThemeMode
+import com.mmclamp.iconforge.ui.MainViewModel
 import com.mmclamp.iconforge.ui.PackEditorScreen
 import com.mmclamp.iconforge.ui.PackListScreen
+import com.mmclamp.iconforge.ui.SettingsScreen
 import com.mmclamp.iconforge.ui.theme.IconForgeTheme
 
 /**
  * 制作端入口。导航采用简单状态切换（首页 ↔ 包编辑器），
- * 页面结构对应 DESIGN.md 制作端 4 屏。
+ * 页面结构对应 DESIGN.md 制作端 4 屏。界面状态由 [MainViewModel] 持有，
+ * 配置变更（旋转/分屏/深色模式）时重建 Activity 不会丢失正在编辑的包。
  */
 class MainActivity : ComponentActivity() {
 
-    private lateinit var repository: PackRepository
-
-    private var currentPack: Pack? by mutableStateOf(null)
+    private val viewModel: MainViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        repository = PackRepository(this)
         setContent {
-            IconForgeTheme {
-                val pack = currentPack
-                if (pack == null) {
+            // 主题模式在 Theme 外层读取，切换时整个界面立即重建配色
+            val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+            val darkTheme = when (themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            IconForgeTheme(darkTheme = darkTheme) {
+                val pack by viewModel.currentPack.collectAsStateWithLifecycle()
+                // 设置页导航状态（旋转后保留）
+                var showSettings by rememberSaveable { mutableStateOf(false) }
+
+                // 返回键：编辑器 → 首页；设置页 → 首页
+                BackHandler(enabled = pack != null || showSettings) {
+                    if (showSettings) showSettings = false else viewModel.closePack()
+                }
+
+                if (showSettings) {
+                    val useLiquidGlass by viewModel.useLiquidGlass.collectAsStateWithLifecycle()
+                    SettingsScreen(
+                        useLiquidGlass = useLiquidGlass,
+                        onSetUseLiquidGlass = viewModel::setUseLiquidGlass,
+                        themeMode = themeMode,
+                        onSetThemeMode = viewModel::setThemeMode,
+                        onBack = { showSettings = false },
+                    )
+                } else if (pack == null) {
+                    val packs by viewModel.packs.collectAsStateWithLifecycle()
+                    val loading by viewModel.loading.collectAsStateWithLifecycle()
                     PackListScreen(
-                        repository = repository,
-                        onOpenPack = { p -> currentPack = repository.loadPack(p.id) ?: p },
-                        onCreated = { p -> currentPack = p },
+                        packs = packs,
+                        loading = loading,
+                        iconFile = viewModel::iconFile,
+                        onOpenPack = { id -> viewModel.openPack(id) },
+                        onCreate = { name -> viewModel.createPack(name) },
+                        onOpenSettings = { showSettings = true },
+                        onDeletePack = viewModel::deletePack,
                     )
                 } else {
                     PackEditorScreen(
-                        repository = repository,
-                        pack = pack,
-                        onBack = {
-                            currentPack = null
-                        },
-                        onPackUpdated = { p -> currentPack = p },
+                        pack = pack!!,
+                        viewModel = viewModel,
+                        onBack = { viewModel.closePack() },
                     )
                 }
             }

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lint 规则说明：
+     UnusedResources —— 这些资源全部由引擎在导出时通过资源名动态注入/读取（getIdentifier），
+       编译期看不到引用，必须保留。
+     DiscouragedApi —— getIdentifier 是「按名取资源」这一设计（SPEC.md）的核心手段，无法避免。 -->
+<lint>
+    <issue id="UnusedResources">
+        <ignore path="src/main/res/values/strings.xml" />
+        <ignore path="src/main/res/xml/appfilter.xml" />
+        <ignore path="src/main/res/xml/drawable.xml" />
+        <ignore path="src/main/res/drawable-nodpi/placeholder.png" />
+        <ignore path="src/main/res/raw/wallpaper0.png" />
+    </issue>
+    <issue id="DiscouragedApi">
+        <ignore path="src/main/java" />
+    </issue>
+</lint>

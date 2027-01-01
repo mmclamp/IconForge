@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 二进制占位 appfilter：引擎注入时克隆 item 节点追加 -->
+<!-- 二进制占位 appfilter：引擎注入时克隆 item 节点追加。
+     顺序必须是「scale 在前、占位 item 在后」（SPEC.md 模板端占位一节）：
+     引擎以这个占位 item 作为属性模板，并在注入完成后把它删除。 -->
 <resources>
-    <item name="placeholder" component="com.mmclamp.iconforge.template/.MainActivity" drawable="placeholder" />
     <scale factor="1.0" />
+    <item name="placeholder" component="com.mmclamp.iconforge.template/.MainActivity" drawable="placeholder" />
 </resources>

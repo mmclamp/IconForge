@@ -1,5 +1,6 @@
 package com.mmclamp.iconforge.engine;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeTrue;
@@ -37,10 +38,12 @@ public class PackExporterIntegrationTest {
 
     @Test
     public void exportWithRealTemplate() throws Exception {
-        String templatePath = System.getProperty("iconforge.templateApk");
-        assumeTrue("iconforge.templateApk not set", templatePath != null);
-        File template = new File(templatePath);
-        assumeTrue("template missing: " + templatePath, template.isFile());
+        // Default to the template APK produced by :template:copyTemplateApk so this test
+        // always runs against the real template (never opt-in only). Override with
+        // -Diconforge.templateApk=... to point at a different build.
+        File template = new File(System.getProperty("iconforge.templateApk",
+                "src/main/assets/template.apk"));
+        assumeTrue("template missing: " + template.getAbsolutePath(), template.isFile());
 
         File iconPng = new File(tmp.getRoot(), "weixin.png");
         Files.write(iconPng.toPath(), PNG);
@@ -100,6 +103,27 @@ public class PackExporterIntegrationTest {
                     "ComponentInfo{com.tencent.mm/com.tencent.mm.ui.LauncherUI}"));
             assertTrue(appfilter.contains("drawable=\"weixin\""));
             assertTrue(appfilter.contains("iconmask"));
+            // Regression: the placeholder must go, the <scale> element must stay.
+            assertTrue("scale element lost: " + appfilter, appfilter.contains("scale factor=\"0.9\""));
+            assertTrue("placeholder item survived: " + appfilter, !appfilter.contains("placeholder"));
+
+            // Same checks on the compiled (binary) appfilter that launchers actually read.
+            AxmlEditor compiled = AxmlEditor.parse(readAll(zip, "res/xml/appfilter.xml"));
+            int scaleTags = 0, itemTags = 0, maskTags = 0;
+            for (int i = 0; i < compiled.childCount(); i++) {
+                String tag = compiled.childTag(i);
+                if ("scale".equals(tag)) scaleTags++;
+                else if ("item".equals(tag)) itemTags++;
+                else if ("iconmask".equals(tag)) maskTags++;
+            }
+            assertEquals("scale elements", 1, scaleTags);
+            assertEquals("item elements (placeholder must be removed)", 1, itemTags);
+            assertEquals("iconmask elements", 1, maskTags);
+
+            // Package rename must reach the manifest.
+            String manifestPkg = AxmlEditor.parse(readAll(zip, "AndroidManifest.xml"))
+                    .rootAttributeString("package");
+            assertEquals("com.example.iconpack.test", manifestPkg);
         }
     }
 

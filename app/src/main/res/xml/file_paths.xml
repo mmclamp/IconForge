@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 导出产物：filesDir/exports/ -->
+    <files-path name="exports" path="exports/" />
+</paths>

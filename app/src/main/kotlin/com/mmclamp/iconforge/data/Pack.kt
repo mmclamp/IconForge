@@ -16,7 +16,7 @@ data class Adaptation(
     val appLabel: String,
 )
 
-data class Pack(
+class Pack(
     val id: String,
     var name: String = "新图标包",
     var author: String = "",
@@ -35,12 +35,26 @@ data class Pack(
     fun effectiveApplicationId(): String {
         if (applicationId.isNotBlank()) return applicationId
         val safe = id.lowercase().replace(Regex("[^a-z0-9_]"), "")
-        return "com.mmclamp.iconforge.pack.$safe"
+        return "$AUTO_PACKAGE_PREFIX$safe"
+    }
+
+    companion object {
+        /** 自动生成包名的前缀（生产方固定命名空间）。 */
+        const val AUTO_PACKAGE_PREFIX = "com.mmclamp.iconforge.pack."
     }
 }
 
-/** pack.json 序列化（org.json，框架自带）。 */
+/**
+ * JSON 序列化（org.json，框架自带）。按 SPEC.md「数据存储」分三个文件、各自单一数据源：
+ *   pack.json         仅元数据
+ *   icons.json        图标清单
+ *   adaptations.json  适配清单
+ */
 object PackCodec {
+
+    const val FILE_META = "pack.json"
+    const val FILE_ICONS = "icons.json"
+    const val FILE_ADAPTATIONS = "adaptations.json"
 
     fun toJson(p: Pack): JSONObject = JSONObject().apply {
         put("id", p.id)
@@ -54,59 +68,56 @@ object PackCodec {
         put("requestEmail", p.requestEmail)
         put("wallpaperCount", p.wallpaperCount)
         put("launcherIconName", p.launcherIconName ?: "")
-        put("icons", JSONArray().apply {
-            p.icons.forEach { i ->
-                put(JSONObject().apply {
-                    put("id", i.id); put("name", i.name)
-                })
-            }
-        })
-        put("adaptations", JSONArray().apply {
-            p.adaptations.forEach { a ->
-                put(JSONObject().apply {
-                    put("iconId", a.iconId)
-                    put("packageName", a.packageName)
-                    put("activity", a.activity)
-                    put("appLabel", a.appLabel)
-                })
-            }
-        })
     }
 
-    fun fromJson(o: JSONObject): Pack {
-        val icons = mutableListOf<IconItem>()
-        val iconArr = o.optJSONArray("icons") ?: JSONArray()
-        for (i in 0 until iconArr.length()) {
-            val x = iconArr.getJSONObject(i)
-            icons.add(IconItem(x.getString("id"), x.getString("name")))
+    fun fromJson(o: JSONObject): Pack = Pack(
+        id = o.getString("id"),
+        name = o.optString("name", "图标包"),
+        author = o.optString("author"),
+        description = o.optString("description"),
+        versionName = o.optString("versionName", "1.0"),
+        versionCode = o.optInt("versionCode", 1),
+        applicationId = o.optString("applicationId"),
+        scaleFactor = o.optDouble("scaleFactor", 1.0).toFloat(),
+        requestEmail = o.optString("requestEmail"),
+        wallpaperCount = o.optInt("wallpaperCount", 0),
+        launcherIconName = o.optString("launcherIconName").takeIf { it.isNotBlank() },
+    )
+
+    fun iconsToJson(icons: List<IconItem>): JSONArray = JSONArray().apply {
+        icons.forEach { put(JSONObject().put("id", it.id).put("name", it.name)) }
+    }
+
+    fun iconsFromJson(arr: JSONArray?): List<IconItem> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).map { i ->
+            val x = arr.getJSONObject(i)
+            IconItem(id = x.getString("id"), name = x.getString("name"))
         }
-        val adaptations = mutableListOf<Adaptation>()
-        val adArr = o.optJSONArray("adaptations") ?: JSONArray()
-        for (i in 0 until adArr.length()) {
-            val x = adArr.getJSONObject(i)
-            adaptations.add(
-                Adaptation(
-                    iconId = x.getString("iconId"),
-                    packageName = x.getString("packageName"),
-                    activity = x.getString("activity"),
-                    appLabel = x.optString("appLabel"),
-                )
+    }
+
+    fun adaptationsToJson(list: List<Adaptation>): JSONArray = JSONArray().apply {
+        list.forEach { a ->
+            put(
+                JSONObject()
+                    .put("iconId", a.iconId)
+                    .put("packageName", a.packageName)
+                    .put("activity", a.activity)
+                    .put("appLabel", a.appLabel),
             )
         }
-        return Pack(
-            id = o.getString("id"),
-            name = o.optString("name", "图标包"),
-            author = o.optString("author"),
-            description = o.optString("description"),
-            versionName = o.optString("versionName", "1.0"),
-            versionCode = o.optInt("versionCode", 1),
-            applicationId = o.optString("applicationId"),
-            scaleFactor = o.optDouble("scaleFactor", 1.0).toFloat(),
-            requestEmail = o.optString("requestEmail"),
-            wallpaperCount = o.optInt("wallpaperCount", 0),
-            launcherIconName = o.optString("launcherIconName").takeIf { it.isNotBlank() },
-            icons = icons,
-            adaptations = adaptations,
-        )
+    }
+
+    fun adaptationsFromJson(arr: JSONArray?): List<Adaptation> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).map { i ->
+            val x = arr.getJSONObject(i)
+            Adaptation(
+                iconId = x.getString("iconId"),
+                packageName = x.getString("packageName"),
+                activity = x.getString("activity"),
+                appLabel = x.optString("appLabel"),
+            )
+        }
     }
 }

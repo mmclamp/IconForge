@@ -174,8 +174,10 @@ public final class PackExporter {
         setStringIfPresent(arsc, "num_wallpapers", String.valueOf(wallpaperCount));
 
         // Placeholder clone indices must be captured before appending/deleting.
-        int appfilterClone = appfilter.childCount() > 1 ? 1 : -1;
-        int drawableClone = drawable.childCount() > 0 ? 0 : -1;
+        // Locate the placeholder <item> by tag: relying on a fixed position silently
+        // deleted the <scale> element when the template listed <item> before <scale>.
+        int appfilterClone = firstChildByTag(appfilter, "item");
+        int drawableClone = firstChildByTag(drawable, "item");
 
         // Scale factor on the existing <scale> child.
         float scale = r.scaleFactor > 0 ? r.scaleFactor : 1.0f;
@@ -291,6 +293,14 @@ public final class PackExporter {
     private static void setStringIfPresent(ArscEditor arsc, String name, String value)
             throws IOException {
         if (value != null) arsc.setString(name, value);
+    }
+
+    /** Index of the first direct child of the root with the given tag, or -1. */
+    private static int firstChildByTag(AxmlEditor root, String tag) {
+        for (int i = 0; i < root.childCount(); i++) {
+            if (tag.equals(root.childTag(i))) return i;
+        }
+        return -1;
     }
 
     private static List<File> findLauncherIcons(File dir) {

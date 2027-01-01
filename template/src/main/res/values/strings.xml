@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- 占位字符串：导出时由引擎 ArscEditor 重写 -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@string/author,@string/version,@string/description,@string/main_title,@string/request_email,@string/num_wallpapers,@string/template_flag">
+    <!-- 占位字符串：导出时由引擎 ArscEditor 重写；模板页通过 getIdentifier 按名读取 -->
     <string name="app_name">IconForge 图标包</string>
     <string name="author">IconForge</string>
     <string name="version">1.0</string>

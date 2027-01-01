@@ -1,11 +1,29 @@
 # 构建产物
 build/
 .gradle/
+.kotlin/
+.cxx/
 local.properties
+
+# 打包产物（模板 APK 由构建自动生成，不入库）
+*.apk
+*.aab
+*.apks
+*.idsig
+app/src/main/assets/template.apk
+
+# 签名材料永不入库
+*.jks
+*.keystore
+*.pk8
+*.pepk
+keystore.properties
 
 # IDE
 .idea/
 *.iml
 
-# 模板 APK 由构建自动生成，不入库
-app/src/main/assets/template.apk
+# 签名凭据（本地/CI 提供，不入库）
+keystore.properties
+*.keystore
+*.jks

@@ -6,8 +6,8 @@ pluginManagement {
     }
 }
 dependencyResolutionManagement {
-    // 全局 init.gradle 会注入腾讯镜像 project repo，故用 PREFER_PROJECT 避免冲突
-    repositoriesMode.set(RepositoriesMode.PREFER_PROJECT)
+    // 仓库只在这里集中声明，模块级 build 脚本不得再自行添加
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
         mavenCentral()

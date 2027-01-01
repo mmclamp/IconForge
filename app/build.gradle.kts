@@ -1,47 +1,65 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+}
+
+// 签名凭据：keystore.properties 不入库（.gitignore），本地/CI 自行提供
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.isFile) f.inputStream().use { load(it) }
 }
 
 android {
     namespace = "com.mmclamp.iconforge"
-    compileSdk = 35
+    compileSdk = 37
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "com.mmclamp.iconforge"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        targetSdk = 37
+        versionCode = 9
+        versionName = "0.5.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 代码压缩 + 资源收缩：strip 掉 material-icons-extended 未用图标等，
+            // APK 从 ~14MB 降到 ~6MB（release 混淆属常规发布配置）
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (keystoreProps.isNotEmpty()) {
+                signingConfig = signingConfigs.create("release") {
+                    // 相对路径按仓库根解析（CI 里 keystore 放根目录），绝对路径同样适用
+                    storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
+                    storePassword = keystoreProps.getProperty("storePassword")
+                    keyAlias = keystoreProps.getProperty("keyAlias")
+                    keyPassword = keystoreProps.getProperty("keyPassword")
+                }
+            }
         }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
     buildFeatures {
         compose = true
-        buildConfig = true
     }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
-    sourceSets {
-        // 打包引擎为纯 Java，继续放在 src/main/java；UI 层 Kotlin 放 src/main/kotlin
-        getByName("main").kotlin.srcDir("src/main/kotlin")
+    testOptions {
+        unitTests {
+            // 引擎集成测试默认读取构建出的真实模板：src/main/assets/template.apk
+            all { it.systemProperty("iconforge.templateApk", layout.projectDirectory.file("src/main/assets/template.apk").asFile.absolutePath) }
+        }
     }
 }
 
@@ -49,6 +67,8 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
@@ -56,6 +76,7 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.miuix.blur)
     // 打包引擎签名依赖（官方 apksig）
     implementation(libs.apksig)
     testImplementation(libs.junit)
@@ -65,4 +86,10 @@ dependencies {
 // 构建前确保 template 模块产出 unsigned release APK 并拷入 assets/template.apk
 tasks.named("preBuild") {
     dependsOn(":template:copyTemplateApk")
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }

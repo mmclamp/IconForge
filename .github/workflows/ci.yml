@@ -9,6 +9,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # tag 构建时需要用 GITHUB_TOKEN 创建 Release 并上传 APK
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -21,14 +24,45 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # tag 构建：从 secrets 还原 release 签名，产出已签名 APK。
+      # secrets：SIGNING_KEYSTORE（keystore 的 base64）、
+      #          SIGNING_STORE_PASSWORD / SIGNING_KEY_ALIAS / SIGNING_KEY_PASSWORD
+      - name: Restore release signing (tag builds)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_KEYSTORE" ]; then
+            echo "::warning::未配置 SIGNING_KEYSTORE secret，本次 release APK 将不签名"
+            exit 0
+          fi
+          echo "$SIGNING_KEYSTORE" | base64 -d > signing.keystore
+          printf 'storeFile=signing.keystore\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$SIGNING_STORE_PASSWORD" "$SIGNING_KEY_ALIAS" "$SIGNING_KEY_PASSWORD" > keystore.properties
+
       - name: Build template + app (debug)
         run: ./gradlew :template:assembleRelease :app:assembleDebug --stacktrace
 
       - name: Run engine unit tests
         run: ./gradlew :app:testDebugUnitTest
 
-      - name: Build app release (unsigned)
+      - name: Build app release
         run: ./gradlew :app:assembleRelease
+
+      # tag 构建时校验 APK 确实带上了签名（防止密钥注入失败还静默发版）
+      - name: Verify release signature (tag builds)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*-release.apk | head -1)
+          if [ -f keystore.properties ]; then
+            BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
+            "$ANDROID_HOME/build-tools/$BT/apksigner" verify --print-certs "$APK"
+          else
+            echo "::warning::跳过签名校验（未配置 keystore）"
+          fi
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4

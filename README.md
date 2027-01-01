@@ -33,6 +33,12 @@
 
 实施方案见 [docs/PLAN.md](docs/PLAN.md)，UI 设计方案（Figma 文字版）见 [docs/DESIGN.md](docs/DESIGN.md)，产品规格见 [docs/SPEC.md](docs/SPEC.md)。
 
+## 第三方依赖
+
+- [apksig](https://developer.android.com/tools/revisions/apksigner)（Apache 2.0）：APK 签名
+- [Haze](https://github.com/chrisbanes/haze) `1.7.3`（Apache 2.0）：液态玻璃底栏的
+  背景采样模糊（PLAN.md §10）；API < 12 自动降级为不透明 tint
+
 ## 引擎测试
 
 ```bash
