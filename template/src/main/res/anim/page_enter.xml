@@ -1,16 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 页面入场：轻微放大淡入（decelerate），旧页在下方垫着不透明，交叉溶解无黑帧 -->
+<!-- 页面入场：自下方 2% 上滑 + 淡入（decelerate，shared-axis 手感），
+     旧页在下方垫着不透明，无黑帧 -->
 <set xmlns:android="http://schemas.android.com/apk/res/android"
     android:interpolator="@android:anim/decelerate_interpolator"
-    android:duration="260">
+    android:duration="240">
     <alpha
         android:fromAlpha="0.0"
         android:toAlpha="1.0" />
-    <scale
-        android:fromXScale="0.96"
-        android:toXScale="1.0"
-        android:fromYScale="0.96"
-        android:toYScale="1.0"
-        android:pivotX="50%"
-        android:pivotY="50%" />
+    <translate
+        android:fromYDelta="2%"
+        android:toYDelta="0" />
 </set>

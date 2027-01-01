@@ -4,8 +4,13 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -37,9 +42,13 @@ public class AboutActivity extends Activity {
 
     private ListView list;
 
+    /** 本项目主页：关于页按开源惯例展示源码仓库入口。 */
+    private static final String PROJECT_URL = "https://github.com/mmclamp/IconForge";
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Ui.applyWindowTheme(this);
         int pad = Ui.dp(this, 20);
 
         // ── 可滚动内容 ──
@@ -60,6 +69,21 @@ public class AboutActivity extends Activity {
         lic.setTextColor(Ui.muted(this));
         lic.setPadding(0, Ui.dp(this, 8), 0, 0);
         info.addView(lic);
+
+        // 项目主页：开源项目关于页惯例——给出源码仓库入口，点击浏览器打开
+        TextView home = new TextView(this);
+        home.setText("项目主页 · github.com/mmclamp/IconForge");
+        home.setTextSize(12);
+        home.setTextColor(Ui.accent());
+        home.setPadding(0, Ui.dp(this, 4), 0, 0);
+        home.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(PROJECT_URL)));
+            } catch (Exception e) {
+                Toast.makeText(this, "未找到可用的浏览器", Toast.LENGTH_SHORT).show();
+            }
+        });
+        info.addView(home);
         root.addView(info);
 
         // 申请区标题
@@ -83,6 +107,8 @@ public class AboutActivity extends Activity {
         list = new ListView(this);
         list.setItemsCanFocus(false);
         list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
+        list.setDivider(new ColorDrawable(Ui.line(this)));
+        list.setDividerHeight(Ui.dp(this, 1));
         list.setAdapter(new BaseAdapter() {
             @Override public int getCount() { return apps.size(); }
             @Override public String[] getItem(int i) { return apps.get(i); }
@@ -94,7 +120,15 @@ public class AboutActivity extends Activity {
                                 .inflate(R.layout.request_item, parent, false)
                         : (CheckedTextView) convertView;
                 String[] a = apps.get(i);
-                v.setText(a[0] + "\n" + a[1]);
+                String text = a[0] + "\n" + a[1];
+                // 应用名用主文字色、包名行弱化为次要色；勾选框统一强调色（明暗两态都可读）
+                SpannableString ss = new SpannableString(text);
+                ss.setSpan(new ForegroundColorSpan(Ui.ink(AboutActivity.this)),
+                        0, a[0].length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                ss.setSpan(new ForegroundColorSpan(Ui.muted(AboutActivity.this)),
+                        a[0].length(), text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                v.setText(ss);
+                v.setCheckMarkTintList(ColorStateList.valueOf(Ui.accent()));
                 return v;
             }
         });
@@ -126,6 +160,7 @@ public class AboutActivity extends Activity {
         outer.addView(NavBar.create(this, 1));
         Ui.applySystemBarsPadding(outer);
         setContentView(outer);
+        Ui.applySystemBarAppearance(this);
     }
 
     private android.graphics.drawable.GradientDrawable makeRoundRect(int color, int radiusDp) {

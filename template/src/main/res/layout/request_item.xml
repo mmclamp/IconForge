@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 申请适配列表项：两行文本（应用名 / 包名）+ 多选勾选框 -->
+<!-- 申请适配列表项：两行文本（应用名 / 包名）+ 多选勾选框。
+     文字颜色不写死：由适配器按明暗模式设置（暗色下写死深色会不可读） -->
 <CheckedTextView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -8,5 +9,4 @@
     android:paddingStart="12dp"
     android:paddingEnd="12dp"
     android:textSize="14sp"
-    android:textColor="#1C1917"
     android:checkMark="?android:attr/listChoiceIndicatorMultiple" />

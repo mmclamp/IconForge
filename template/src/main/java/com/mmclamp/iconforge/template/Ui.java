@@ -1,9 +1,13 @@
 package com.mmclamp.iconforge.template;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.os.Build;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 
 /** 模板端共用的轻量 UI 工具（零依赖，框架 View）。 */
 final class Ui {
@@ -36,16 +40,54 @@ final class Ui {
         });
     }
 
-    // ---- 明暗模式（右上角 🌛/☀️ 按钮切换，持久化到 SharedPreferences）----
+    // ---- 明暗模式：默认跟随系统深浅色（平台惯例），右上角 🌛/☀️ 为手动覆盖并持久化 ----
 
+    /** 当前是否用暗色板：用户手动切换过（已持久化）则以其为准，否则跟随系统深浅色。 */
     static boolean night(Context c) {
-        return c.getSharedPreferences("template_ui", Context.MODE_PRIVATE)
-                .getBoolean("night", false);
+        SharedPreferences sp = c.getSharedPreferences("template_ui", Context.MODE_PRIVATE);
+        if (sp.contains("night")) return sp.getBoolean("night", false);
+        return systemNight(c);
     }
 
+    /** 系统当前是否处于深色模式。 */
+    static boolean systemNight(Context c) {
+        int mode = c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        return mode == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /** 手动切换明暗（此后固定为所选模式，不再跟随系统）。 */
     static void setNight(Context c, boolean v) {
         c.getSharedPreferences("template_ui", Context.MODE_PRIVATE)
                 .edit().putBoolean("night", v).apply();
+    }
+
+    /**
+     * 按当前明暗模式套用窗口主题，setContentView 前调用（决定弹窗等主题派生样式）。
+     * 系统栏前景对比度由 [applySystemBarAppearance] 在 setContentView 后处理：
+     * DecorView 尚未安装时 Window#getInsetsController 会 NPE。
+     */
+    static void applyWindowTheme(Activity a) {
+        a.setTheme(night(a) ? R.style.AppThemeDark : R.style.AppThemeLight);
+    }
+
+    /** 系统栏前景对比度跟随明暗模式：亮色板用深色前景、暗色板用浅色前景。setContentView 后调用。 */
+    static void applySystemBarAppearance(Activity a) {
+        boolean n = night(a);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController ic = a.getWindow().getInsetsController();
+            if (ic != null) {
+                int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                ic.setSystemBarsAppearance(n ? 0 : light, light);
+            }
+        } else {
+            View decor = a.getWindow().getDecorView();
+            int flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                    | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            decor.setSystemUiVisibility(n
+                    ? decor.getSystemUiVisibility() & ~flags
+                    : decor.getSystemUiVisibility() | flags);
+        }
     }
 
     /** 页面底色。 */
@@ -68,9 +110,9 @@ final class Ui {
         return night(c) ? 0xFF2E2925 : 0xFFD9CFC2;
     }
 
-    /** 卡片底色。 */
+    /** 卡片底色（暗色略提亮，让卡片从底色上浮出来）。 */
     static int tile(Context c) {
-        return night(c) ? 0xFF231F1B : 0xFFFFFFFF;
+        return night(c) ? 0xFF262019 : 0xFFFFFFFF;
     }
 
     /** 强调色（明暗共用珊瑚橙）。 */
@@ -78,18 +120,18 @@ final class Ui {
         return 0xFFFF5C38;
     }
 
-    /** 底栏玻璃面（暗色下降低不透明度避免发灰）。 */
+    /** 底栏玻璃面（暗色用深色半透明玻璃，白叠加在黑底上会发灰）。 */
     static int navGlass(Context c) {
-        return night(c) ? 0x40FFFFFF : 0x66FFFFFF;
+        return night(c) ? 0xE626211C : 0x66FFFFFF;
     }
 
     /** 底栏指示器（亮色压暗玻璃、暗色提亮玻璃）。 */
     static int navIndicator(Context c) {
-        return night(c) ? 0x33FFFFFF : 0x1A000000;
+        return night(c) ? 0x2EFFFFFF : 0x1A000000;
     }
 
     /** 底栏高光描边（暗色下更亮才看得见轮廓）。 */
     static int navEdge(Context c) {
-        return night(c) ? 0x3DFFFFFF : 0x1FFFFFFF;
+        return night(c) ? 0x59FFFFFF : 0x1FFFFFFF;
     }
 }

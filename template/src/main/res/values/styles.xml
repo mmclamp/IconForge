@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 模板明暗两套窗口主题：用框架原生 Material（模板零依赖，不引 AppCompat DayNight）。
+     活动在 onCreate 按 Ui.night() 选其一，并同步系统栏前景对比度。 -->
+<resources>
+    <style name="AppThemeLight" parent="@android:style/Theme.Material.Light.NoActionBar" />
+    <style name="AppThemeDark" parent="@android:style/Theme.Material.NoActionBar" />
+</resources>

@@ -41,6 +41,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Ui.applyWindowTheme(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.bg(this));
@@ -48,7 +49,7 @@ public class MainActivity extends Activity {
 
         int pad = Ui.dp(this, 16);
 
-        // 顶部标题行：包名 + 右上角明暗切换（🌛 亮色态点击去暗色 / ☀️ 暗色态点击回亮色）
+        // 顶部标题行：包名 + 右上角明暗切换（明暗默认跟随系统，🌛/☀️ 为手动覆盖，切换后固定）
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
         head.setPadding(pad, Ui.dp(this, 14), pad, Ui.dp(this, 2));
@@ -130,6 +131,7 @@ public class MainActivity extends Activity {
         // 底部导航（图标/关于）
         root.addView(NavBar.create(this, 0));
         setContentView(root);
+        Ui.applySystemBarAppearance(this);
     }
 
     private void filter(String query) {

@@ -43,13 +43,15 @@ val CREDITS = listOf(
     Credit("Jetpack Compose", "UI 框架（Material 3）", "Apache 2.0", "https://developer.android.com/jetpack/compose"),
 )
 
+/** 本项目主页：主 App 与导出图标包的关于页均按开源惯例展示源码仓库入口。 */
+const val PROJECT_URL = "https://github.com/mmclamp/IconForge"
+
 /**
  * 致谢页：从设置页进入，展示本项目实际依赖的开源项目，
  * 点击条目打开其主页。样式与设置页一致（暖色卡片 + 圆形返回按钮）。
  */
 @Composable
 fun CreditsScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
     Column(
         Modifier
             .fillMaxSize()
@@ -74,6 +76,14 @@ fun CreditsScreen(onBack: () -> Unit) {
             Text("致谢", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
         }
 
+        // 项目主页：开源项目关于页惯例——源码仓库 + 许可证标识随行展示
+        AboutRow(
+            title = "IconForge 项目主页",
+            tag = "GPL-3.0",
+            subtitle = "github.com/mmclamp/IconForge",
+            url = PROJECT_URL,
+        )
+
         Text(
             "IconForge 构建依赖的开源项目，感谢这些作者。点击条目可访问其主页。",
             fontSize = 12.sp,
@@ -81,42 +91,7 @@ fun CreditsScreen(onBack: () -> Unit) {
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
         )
 
-        CREDITS.forEach { credit ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp)
-                    .background(Surface, RoundedCornerShape(14.dp))
-                    .border(1.dp, Line, RoundedCornerShape(14.dp))
-                    .clickable {
-                        runCatching {
-                            context.startActivity(
-                                android.content.Intent(
-                                    android.content.Intent.ACTION_VIEW,
-                                    android.net.Uri.parse(credit.url),
-                                ),
-                            )
-                        }
-                    }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(credit.name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ink)
-                        Spacer(Modifier.width(8.dp))
-                        Text(credit.license, fontSize = 11.sp, color = Muted)
-                    }
-                    Text(
-                        credit.usage,
-                        fontSize = 12.sp,
-                        color = Muted,
-                        modifier = Modifier.padding(top = 3.dp),
-                    )
-                }
-                Text("↗", fontSize = 14.sp, color = Muted)
-            }
-        }
+        CREDITS.forEach { credit -> AboutRow(credit.name, credit.license, credit.usage, credit.url) }
 
         Text(
             "IconForge v0.5.3",
@@ -124,5 +99,45 @@ fun CreditsScreen(onBack: () -> Unit) {
             color = Muted,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp),
         )
+    }
+}
+
+/** 关于页条目卡：标题 + 许可证小标签 + 说明 + ↗，整卡点击用浏览器打开 url。 */
+@Composable
+private fun AboutRow(title: String, tag: String, subtitle: String, url: String) {
+    val context = LocalContext.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .background(Surface, RoundedCornerShape(14.dp))
+            .border(1.dp, Line, RoundedCornerShape(14.dp))
+            .clickable {
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse(url),
+                        ),
+                    )
+                }
+            }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ink)
+                Spacer(Modifier.width(8.dp))
+                Text(tag, fontSize = 11.sp, color = Muted)
+            }
+            Text(
+                subtitle,
+                fontSize = 12.sp,
+                color = Muted,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+        }
+        Text("↗", fontSize = 14.sp, color = Muted)
     }
 }
