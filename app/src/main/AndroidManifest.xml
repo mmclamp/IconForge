@@ -9,6 +9,10 @@
 
     <!-- 制作端不联网：apksig 签名与资源注入均为本地文件操作 -->
 
+    <!-- 已导出 APK 的「安装」按钮：PackageInstaller 会话安装，
+         没有此权限时 commit() 在 Android 10+ 上静默失败（系统确认页不弹） -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- 适配页需要枚举有桌面入口的应用（不需要 QUERY_ALL_PACKAGES） -->
     <queries>
         <intent>

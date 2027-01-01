@@ -27,3 +27,6 @@ keystore.properties
 keystore.properties
 *.keystore
 *.jks
+
+# CodeGraph 索引目录
+.codegraph/

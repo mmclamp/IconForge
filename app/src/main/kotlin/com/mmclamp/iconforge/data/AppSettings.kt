@@ -14,6 +14,20 @@ object AppSettings {
     private const val FILE = "iconforge_settings"
     private const val KEY_LIQUID_GLASS = "bottom_bar_liquid_glass"
     private const val KEY_THEME_MODE = "theme_mode"
+    private const val KEY_ACCENT = "accent_key"
+
+    /** 默认强调色 key，与 ui.theme.DefaultAccentKey 保持一致。 */
+    private const val DEFAULT_ACCENT = "coral"
+
+    /** 强调色：AccentOptions 的 key（默认珊瑚橙，未知值回退默认）。 */
+    fun accentKey(context: Context): String =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .getString(KEY_ACCENT, DEFAULT_ACCENT) ?: DEFAULT_ACCENT
+
+    fun setAccentKey(context: Context, key: String) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+            .edit().putString(KEY_ACCENT, key).apply()
+    }
 
     /** 底栏样式：true = 液态玻璃（默认，DESIGN.md 的特色项）；false = Material 3 NavigationBar。 */
     fun useLiquidGlass(context: Context): Boolean =

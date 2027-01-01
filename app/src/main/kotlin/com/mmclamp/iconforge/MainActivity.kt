@@ -32,14 +32,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            // 主题模式在 Theme 外层读取，切换时整个界面立即重建配色
+            // 主题模式与强调色在 Theme 外层读取，切换时整个界面立即重建配色
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+            val accentKey by viewModel.accentKey.collectAsStateWithLifecycle()
             val darkTheme = when (themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
             }
-            IconForgeTheme(darkTheme = darkTheme) {
+            IconForgeTheme(darkTheme = darkTheme, accentKey = accentKey) {
                 val pack by viewModel.currentPack.collectAsStateWithLifecycle()
                 // 设置页导航状态（旋转后保留）
                 var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -56,17 +57,30 @@ class MainActivity : ComponentActivity() {
                         onSetUseLiquidGlass = viewModel::setUseLiquidGlass,
                         themeMode = themeMode,
                         onSetThemeMode = viewModel::setThemeMode,
+                        accentKey = accentKey,
+                        onSetAccentKey = viewModel::setAccentKey,
                         onBack = { showSettings = false },
                     )
                 } else if (pack == null) {
                     val packs by viewModel.packs.collectAsStateWithLifecycle()
                     val loading by viewModel.loading.collectAsStateWithLifecycle()
+                    val installedPacks by viewModel.installedIconPacks.collectAsStateWithLifecycle()
+                    val packsLoading by viewModel.iconPacksLoading.collectAsStateWithLifecycle()
+                    val liquid by viewModel.useLiquidGlass.collectAsStateWithLifecycle()
                     PackListScreen(
                         packs = packs,
                         loading = loading,
+                        liquid = liquid,
                         iconFile = viewModel::iconFile,
                         onOpenPack = { id -> viewModel.openPack(id) },
                         onCreate = { name -> viewModel.createPack(name) },
+                        onImportPackApk = { uri, onDone -> viewModel.importPackApk(uri, onDone) },
+                        installedIconPacks = installedPacks,
+                        iconPacksLoading = packsLoading,
+                        onLoadInstalledIconPacks = viewModel::ensureIconPacksLoaded,
+                        onImportInstalledIconPack = { app, onDone ->
+                            viewModel.importInstalledIconPack(app, onDone)
+                        },
                         onOpenSettings = { showSettings = true },
                         onDeletePack = viewModel::deletePack,
                     )

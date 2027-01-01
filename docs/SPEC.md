@@ -1,7 +1,7 @@
 # IconForge 图标工坊 — 产品规格（clean-room，基于调研结论）
 
 ## 产品定义
-一款 Android 图标包制作 App：用户在手机上管理图标包（图标、适配、遮罩、壁纸），
+一款 Android 图标包制作 App：用户在手机上管理图标包（图标、适配、遮罩），
 一键导出为可安装、可被第三方启动器识别的图标包 APK。
 实现方式与调研样本一致的核心路线：**预编译模板 APK + 二进制资源注入 + 重打包对齐 + 签名**，
 但做三点改进：①每个图标包可自定义包名（改写二进制 Manifest/arsc 包名字符串），可共存；
@@ -26,7 +26,7 @@
 2. 包编辑器（底部 Tab：图标 / 适配 / 外观 / 导出）
    - 图标：网格展示，导入 PNG（可多选），点选查看/删除/改名。
    - 适配：已适配列表（应用名+组件+对应图标），为图标选择已安装应用进行适配，未适配应用提示。
-   - 外观：包名、作者、描述、版本名/号、应用包名（applicationId）、启动图标、遮罩 iconback/mask/upon、缩放 factor、壁纸（最多 5 张）、申请邮箱。
+   - 外观：包名、作者、描述、版本名/号、应用包名（applicationId）、启动图标、遮罩 iconback/mask/upon、缩放 factor、申请邮箱。
    - 导出：导出前检查清单（图标数、适配数、包名合法性、签名状态），导出按钮，进度四步（检查模板→注入资源→打包对齐→签名），完成后保存到用户选择位置并可直接安装。
 3. 签名身份：首次导出自动生成 RSA 2048 密钥保存在应用私有目录；设置页可查看指纹、导出/导入 keystore（PKCS12）。
 
@@ -34,21 +34,21 @@
 `packs/<packId>/pack.json`（名称/作者/描述/版本/包名/缩放/邮箱）、
 `packs/<packId>/icons/<iconId>.png`、`icons.json`（id/名称）、
 `adaptations.json`（iconId/包名/Activity/应用名）、
-`masks/icon_{back,mask,upon}.png`、`wallpapers/wallpaper{0..4}.png`、`launcher.png`。
+`masks/icon_{back,mask,upon}.png`、`launcher.png`。
 JSON 用 org.json（框架自带）。
 
 ## 模板端页面与占位资源
-- Splash→Main（底部 Tab：图标 / 壁纸 / 关于）；图标页读 assets/drawable.xml 网格展示（getIdentifier 按名取 drawable，包名用 getPackageName() 动态获取）；
-  壁纸页按 num_wallpapers 读 raw/wallpaperN，可设为壁纸/保存；关于页显示 app_name/author/version/description 与申请邮箱，未适配应用列表+邮件申请。
+- Splash→Main（底部 Tab：图标 / 关于）；图标页读 assets/drawable.xml 网格展示（getIdentifier 按名取 drawable，包名用 getPackageName() 动态获取）；
+  关于页显示 app_name/author/version/description 与申请邮箱，未适配应用列表+邮件申请。
 - Manifest 声明主流启动器图标包 Intent（Nova/TeslaCoil、ADW、Apex、Smart、GO、Sony、LG、Next、TSF、Turbo、Solo、Atom、LauncherPro 等）与 `org.adw.launcher.THEMES` 等，Activity 类名用相对名。
 - 占位：res/xml/appfilter.xml（scale + 占位 item）、res/xml/drawable.xml（占位 item）、
   assets/appfilter.xml、assets/drawable.xml 明文占位、drawable-nodpi/placeholder.png、
-  raw/wallpaper0.png、mipmap/ic_launcher.png、字符串 app_name/author/version/description/
-  main_title/request_email/num_wallpapers/template_flag=iconforge。
+  mipmap/ic_launcher.png、字符串 app_name/author/version/description/
+  main_title/request_email/template_flag=iconforge。
 - 不声明 INTERNET；仅 QUERY_ALL_PACKAGES（申请页扫描应用需要，targetSdk 35 需声明 queries 或该权限，模板用 QUERY_ALL_PACKAGES 并在 README 说明）。
 
 ## 打包引擎（app 内，纯 Java，可 JVM 单测）
-输入：模板 APK 字节、Pack 数据、图标/遮罩/壁纸文件、签名密钥。
+输入：模板 APK 字节、Pack 数据、图标/遮罩文件、签名密钥。
 步骤：
 1. 解压模板到临时目录（java.util.zip）。
 2. ArscEditor：解析 resources.arsc；改字符串（app_name 等）；追加 drawable/raw 条目
@@ -58,7 +58,7 @@ JSON 用 org.json（框架自带）。
    向 appfilter/drawable 根节点追加 item/category/iconback/iconmask/iconupon/calendar 节点
    （克隆占位子节点改标签与属性，字符串池追加）；删除占位节点；改 scale factor（float 位模式）。
 4. 生成明文 assets/appfilter.xml、assets/drawable.xml（与二进制版内容一致）。
-5. 注入文件：图标→res/drawable-nodpi/<name>.png，遮罩、壁纸→res/raw/wallpaperN.png，
+5. 注入文件：图标→res/drawable-nodpi/<name>.png，遮罩→res/raw/imgN.png，
    启动图标覆盖 mipmap/ic_launcher.png；删除旧 META-INF 签名。
 6. ZipAlignWriter：自写 ZIP 写入器，resources.arsc 与 .so 用 Stored 并以 extra field 填充
    对齐到 4 字节（.so 4096），其余 Deflate。

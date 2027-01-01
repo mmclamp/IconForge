@@ -45,8 +45,7 @@
   accent-soft 底
 - **包卡片**：圆角 20 surface 卡，左侧封面图标预览（4 枚小图标拼贴），
   右侧名称/图标数/版本，右上角状态胶囊
-- **底部 Tab**：见 PLAN.md 第 10 节（iOS 液态玻璃悬浮胶囊，
-  降级为普通底栏时用 surface 底 + accent 选中色）
+- **底部 Tab / 二级 Tab**：统一遵循 §7「透明玻璃导航与 Q 弹动效」（制作端与模板端同一 UX）
 - **导出检查清单**：逐行「✓/! + 项目 + 状态」，通过 success 色，警告 accent 色
 - **四步进度**：检查模板 → 注入资源 → 打包对齐 → 签名，横向步骤点 + 连线，
   当前步 accent，完成步 success
@@ -68,29 +67,33 @@
 - 底部：液态玻璃 Tab（图标/适配/外观/导出）
 
 ### 03 适配
-- 顶部：标题「适配」+ 进度胶囊（已适配 N/M）
-- 已适配列表：行 = 应用图标+应用名+组件名（muted 小字）→ 对应图标瓦片
-- 未适配区：应用列表 + 「选择图标」按钮；点选后弹出图标选择网格
-- 搜索框过滤应用
+- 顶部：标题「适配管理」+ 两个并列入口按钮「适配本机应用」（accent-soft +
+  accent 描边）与「自定义适配」（surface + line 描边）；**不常驻搜索框**
+- 二级 Tab（§7 透明玻璃胶囊）：「已适配 (N)」/「待适配 (M)」
+- 「适配本机应用」弹窗：搜索应用名/包名 + 多选勾选 + **全选/取消全选**
+  （作用于当前筛选结果）→「加入待适配 (N)」，确认后自动切到待适配 Tab
+- 已适配列表：行 = 应用图标 + 应用名 + 包名 + 绑定图标名，点击改绑图标，
+  右侧「解除」；「自定义适配」用于未安装应用的自定义包名绑定
+- 待适配列表：点击条目弹出图标选择网格，绑定后自动移入已适配
 
 ### 04 外观与导出
 - 外观表单：名称/作者/描述/版本名/版本号/应用包名/申请邮箱（输入框组）
 - 启动图标、遮罩（iconback/iconmask/iconupon）三格上传位
-- 缩放 factor 滑杆；壁纸横向列表（最多 5 张 + 添加格）
+- 缩放 factor 滑杆
 - 深色导出卡（dark-card）：导出检查清单 + 四步进度 + 主按钮「导出图标包」
 - 签名状态行：指纹缩略 + 「管理」入口
 
-## 4. 模板端 3 屏（生成包内）
+## 4. 模板端 2 屏（生成包内）
 
 ### T1 图标包主页
-- 顶部：包名（app_name）+ 作者/版本小字
-- 图标网格（4 列），读 drawable 列表；点按放大预览
-- 底部：液态玻璃 Tab（图标/壁纸/关于）
+- 顶部：包名（app_name）+ 作者/版本/图标数/适配数统计 + 搜索框（应用名/图标名/包名）
+- 图标网格（3 列卡片）：上半区独立 64dp 图标，下半区「应用名（13sp Bold ink）+
+  图标名（11sp muted）」两行；应用名取自 assets/appfilter.xml 注释或已安装应用标签，
+  未绑定时仅显示图标名；禁止裸资源名与图标混排
+- 点按已绑定图标：打开对应应用（多应用列出选择）；未绑定提示图标名
+- 底部：悬浮透明玻璃 Tab（图标/关于），见 §7
 
-### T2 壁纸
-- 壁纸大图卡片纵向列表；点按进入预览，按钮「设为壁纸」「保存」
-
-### T3 关于与申请
+### T2 关于与申请
 - 包信息卡：名称/作者/版本/描述
 - 申请区：未适配应用列表（勾选）+ 申请邮箱 + 「发送申请」主按钮
 
@@ -100,13 +103,74 @@
   token 名与上表一致，集中定义在 theme 文件
 - 字阶 → `Typography` 对应 displaySmall/titleLarge/bodyMedium/labelSmall
 - 组件抽取：`PackCard`、`IconTile`、`StatusPill`、`LabeledTextField`、
-  `ExportChecklist`、`StepProgress`、液态玻璃 `FloatingBottomBar`
+  `ExportChecklist`、`StepProgress`、`LiquidGlassBottomBar`、`LiquidGlassSubTabBar`
+  （统一由 `LiquidGlassSegmentedTabs` 绘制，参数见 §7）
 - 图标网格 `LazyVerticalGrid`（4 列），列表 `LazyColumn`
-- 页面切换与底栏指示器联动（Pager），动效参数见 PLAN.md 第 10 节
-- 模板端与制作端共用同一套 token 与组件，保证生成包与制作端观感一致
+- 页面切换与底栏指示器联动（Pager），动效参数见 §7 / PLAN.md 第 10 节
+- 模板端（零依赖纯 Java/View）与制作端共用同一套色板与 §7 玻璃导航 UX：
+  `template/.../NavBar.java` + `nav_ic_*.xml`，用半透明高光胶囊 +
+  `OvershootInterpolator` 实现等价观感与手感，不引入外部模糊库
 
 ## 6. 备注
 
 - 设计稿 8 个画板均已截图检查；最后一轮小修复（截断/对齐）因 Figma
   Starter 计划 MCP 额度耗尽未再截图复验，实现时以本文档数值为准。
 - 示例数据（包名、图标数等）仅为设计占位，勿写死进代码。
+
+## 7. 项目级 UX 规范：透明玻璃导航与 Q 弹动效
+
+制作端底部导航、适配页二级 Tab、模板端底部导航统一采用这一套方案；
+后续新增同级导航或分段控件必须复用，不得另起一套样式。
+
+### 7.1 几何与层级
+
+| 项 | 制作端底栏 | 适配页二级 Tab | 模板端底栏 |
+|---|---|---|---|
+| 胶囊高 | 64dp | 52dp | 64dp |
+| 槽位高 | 56dp | 44dp | 56dp |
+| 左右外边距 | 28dp | 20dp | 28dp |
+| 底部留白 | navBars inset + 8dp | — | navBars inset + 8dp |
+| 内边距 / 圆角 | 4dp / 32dp 全圆 | 4dp / 32dp 全圆 | 4dp / 32dp 全圆 |
+| 投影 | radius 10dp，alpha 0.10（浅）/ 0.20（深） | 同左 | elevation 8dp |
+| 指示器 | 第二块玻璃：高 = 槽位高，宽 = 单槽宽，胶囊形 | 同左 | 同左 |
+
+> 踩坑约定：`drawBackdrop` 必须采样由 `layerBackdrop` 记录的**兄弟内容层**。
+> 把玻璃容器放进 `layerBackdrop` 内部会采不到背景，玻璃胶囊直接不可见；
+> 因此适配页为二级 Tab 单独建一层 `rememberLayerBackdrop` 并悬浮在内容层之上。
+
+### 7.2 玻璃材质链
+
+- **制作端（Compose / miuix-blur）**：vibrancy（饱和度 1.5）→ blur(4dp) →
+  lens（底栏折射高度 24dp / 折射量 24dp；二级 Tab 10dp / 14dp +
+  depthEffect + chromaticAberration 0.5）→ surface 40% 不透明 →
+  双光源白色 12% 边缘高光描边。指示器为第二块玻璃，折射背后内容。
+- **模板端（零依赖纯 Java/View）**：保持同一悬浮胶囊 + 第二块指示器的观感与手感，
+  用 40% 白胶囊 + 白色 12% 描边 + elevation 8dp 投影 +
+  黑色 10% 指示器等价实现，**不引入 miuix-blur 等外部依赖**
+  （`template/.../NavBar.java` + `res/drawable/nav_ic_*.xml`）。
+
+### 7.3 交互物理（Q 弹）
+
+- 指示器跟随：`spring(DampingRatioMediumBouncy, StiffnessMediumLow)`；
+  模板端 `OvershootInterpolator(1.5f)` / 280ms
+- 选中内容缩放：`spring(dampingRatio = 0.6f, stiffness = 380f)` 至 1.15x，
+  按压 1.10x；模板端 `OvershootInterpolator(1.6f)` / 260ms 至 1.15x
+- 触感反馈：`HapticFeedbackType.TextHandleMove`（模板端 API 27+ 同常量，
+  更低版本退回 `KEYBOARD_TAP`）
+- 模板端切页延迟 180ms 再 `startActivity`，让 Q 弹反馈完整可见；
+  导航使用 `CLEAR_TOP | SINGLE_TOP`，主页始终留在返回栈底
+
+### 7.4 色彩、降级与无障碍
+
+- 选中 accent `#FF5C38`，未选中 muted `#78716C`（白底 4.8:1，满足 4.5:1）
+- 图标 20dp + 文字 10sp；每项有 contentDescription / `Role.Tab` + `selected` 语义
+- API < 33 或无 RuntimeShader 自动降级为不透明胶囊 + accent 15% 指示器
+- 深浅色走语义色，不写死系统色值
+
+### 7.5 状态保持（制作端）
+
+- Tab 切换经 `AnimatedContent` 会移除旧组合；含表单输入的 Tab 必须用
+  `rememberSaveableStateHolder()` + `SaveableStateProvider(tab)` 保留草稿，
+  否则切回时未保存内容会按 `pack` 旧值重置（外观页曾出现此问题）
+- 跨 Tab 的业务列表状态（如待适配应用）放 `MainViewModel` 的 StateFlow，
+  不放在单个 Tab 的局部 `remember` 中

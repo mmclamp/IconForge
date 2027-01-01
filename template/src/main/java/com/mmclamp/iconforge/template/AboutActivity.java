@@ -35,9 +35,6 @@ import java.util.Set;
  */
 public class AboutActivity extends Activity {
 
-    static final int COL = 0xFF1C1917;
-    static final int ACCENT = 0xFFFF5C38;
-
     private ListView list;
 
     @Override
@@ -63,7 +60,7 @@ public class AboutActivity extends Activity {
         t.setText("申请适配");
         t.setTextSize(20);
         t.setTypeface(null, android.graphics.Typeface.BOLD);
-        t.setTextColor(COL);
+        t.setTextColor(Ui.ink(this));
         t.setPadding(0, Ui.dp(this, 24), 0, Ui.dp(this, 8));
         root.addView(t);
 
@@ -72,7 +69,7 @@ public class AboutActivity extends Activity {
         TextView hint = new TextView(this);
         hint.setText(apps.isEmpty() ? "所有应用均已适配" : "勾选需要的应用后发送申请（共 " + apps.size() + " 个）");
         hint.setTextSize(13);
-        hint.setTextColor(0xFF78716C);
+        hint.setTextColor(Ui.muted(this));
         hint.setPadding(0, 0, 0, Ui.dp(this, 8));
         root.addView(hint);
 
@@ -103,7 +100,7 @@ public class AboutActivity extends Activity {
         btn.setText("发送申请");
         btn.setTextColor(0xFFFFFFFF);
         btn.setAllCaps(false);
-        btn.setBackground(makeRoundRect(ACCENT, 16));
+        btn.setBackground(makeRoundRect(Ui.accent(), 16));
         btn.setOnClickListener(v -> sendRequest());
         LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -116,10 +113,10 @@ public class AboutActivity extends Activity {
         // ── 外层：内容 + 底部导航 ──
         LinearLayout outer = new LinearLayout(this);
         outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setBackgroundColor(0xFFFAF6F0);
+        outer.setBackgroundColor(Ui.bg(this));
         outer.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        outer.addView(NavBar.create(this, 2));
+        outer.addView(NavBar.create(this, 1));
         Ui.applySystemBarsPadding(outer);
         setContentView(outer);
     }
@@ -209,7 +206,7 @@ public class AboutActivity extends Activity {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16), Ui.dp(this, 16));
-        c.setBackground(makeRoundRect(0xFFFFFFFF, 20));
+        c.setBackground(makeRoundRect(Ui.tile(this), 20));
         return c;
     }
 
@@ -217,7 +214,7 @@ public class AboutActivity extends Activity {
         TextView v = new TextView(this);
         v.setText(text);
         v.setTextSize(15);
-        v.setTextColor(COL);
+        v.setTextColor(Ui.ink(this));
         v.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
         card.addView(v);
     }

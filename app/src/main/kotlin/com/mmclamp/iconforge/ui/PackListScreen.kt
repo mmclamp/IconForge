@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -20,11 +22,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SwipeToDismissBox
@@ -33,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -50,7 +57,10 @@ import androidx.compose.ui.unit.sp
 import com.mmclamp.iconforge.data.Pack
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FolderOpen
 import com.mmclamp.iconforge.ui.theme.Accent
 import com.mmclamp.iconforge.ui.theme.AccentSoft
 import com.mmclamp.iconforge.ui.theme.Bg
@@ -63,13 +73,20 @@ import com.mmclamp.iconforge.ui.theme.Surface
 import java.io.File
 
 /** 01 我的图标包（DESIGN.md §3-01）：大标题 + 包卡片列表 + 新建 + 空状态。 */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun PackListScreen(
     packs: List<Pack>,
     loading: Boolean,
+    liquid: Boolean,
     iconFile: (packId: String, iconId: String) -> File?,
     onOpenPack: (String) -> Unit,
     onCreate: (String) -> Unit,
+    onImportPackApk: (android.net.Uri, (String?) -> Unit) -> Unit,
+    installedIconPacks: List<com.mmclamp.iconforge.ui.AppInfo>,
+    iconPacksLoading: Boolean,
+    onLoadInstalledIconPacks: () -> Unit,
+    onImportInstalledIconPack: (com.mmclamp.iconforge.ui.AppInfo, (String?) -> Unit) -> Unit,
     onOpenSettings: () -> Unit,
     onDeletePack: (String) -> Unit,
 ) {
@@ -78,13 +95,28 @@ fun PackListScreen(
     var deleting by remember { mutableStateOf<Pack?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Bg)
-            // edge-to-edge 下避开状态栏与导航栏
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-    ) {
+    // 「导入图标包」：SAF 选 APK，解析成功后按文件名建新包，结果用 toast 反馈
+    val importApkLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        onImportPackApk(uri) { ok ->
+            android.widget.Toast.makeText(
+                context,
+                if (ok != null) "图标包已导入" else "导入失败：无法识别该 APK 中的图标",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(Bg)
+                // edge-to-edge 下避开状态栏与导航栏
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        ) {
         // 标题 + 设置入口
         Row(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp),
@@ -138,9 +170,7 @@ fun PackListScreen(
                         Spacer(Modifier.height(16.dp))
                         Text("还没有图标包", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ink)
                         Spacer(Modifier.height(6.dp))
-                        Text("新建一个包，导入 PNG 开始制作", fontSize = 13.sp, color = Muted)
-                        Spacer(Modifier.height(20.dp))
-                        PrimaryButton("新建图标包", onClick = { showCreate = true })
+                        Text("点右下角「新建图标包」，导入 PNG 开始制作", fontSize = 13.sp, color = Muted)
                     }
                 }
             }
@@ -210,16 +240,137 @@ fun PackListScreen(
                 }
             }
         }
+    }
 
-        if (packs.isNotEmpty()) {
-            PrimaryButton(
-                text = if (loading) "处理中…" else "新建图标包",
-                onClick = { showCreate = true },
-                enabled = !loading,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+    // 右下角悬浮操作：圆形主 FAB，点击展开速度盘（新建 / 导入 APK 文件 / 从已安装导入）
+    var fabOpen by rememberSaveable { mutableStateOf(false) }
+    var showInstalledPacks by remember { mutableStateOf(false) }
+    Column(
+        Modifier
+            .align(Alignment.BottomEnd)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalAlignment = Alignment.End,
+    ) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = fabOpen,
+            enter = androidx.compose.animation.fadeIn() +
+                androidx.compose.animation.expandVertically(expandFrom = Alignment.Bottom),
+            exit = androidx.compose.animation.fadeOut() +
+                androidx.compose.animation.shrinkVertically(shrinkTowards = Alignment.Bottom),
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.End,
+            ) {
+                SpeedDialItem(Icons.Outlined.Add, "新建图标包") {
+                    fabOpen = false
+                    showCreate = true
+                }
+                SpeedDialItem(Icons.Outlined.FolderOpen, "导入 APK 文件") {
+                    fabOpen = false
+                    importApkLauncher.launch(
+                        arrayOf(
+                            "application/vnd.android.package-archive",
+                            "application/octet-stream",
+                            "application/zip",
+                        ),
+                    )
+                }
+                SpeedDialItem(Icons.Outlined.Apps, "从已安装导入") {
+                    fabOpen = false
+                    showInstalledPacks = true
+                }
+            }
+        }
+        val fabInteraction = remember { MutableInteractionSource() }
+        FloatingActionButton(
+            onClick = { fabOpen = !fabOpen },
+            interactionSource = fabInteraction,
+            shape = CircleShape,
+            containerColor = Accent,
+            contentColor = Color.White,
+            modifier = Modifier.fabLiquidPress(liquid, fabInteraction),
+        ) {
+            Icon(
+                Icons.Outlined.Add,
+                contentDescription = if (fabOpen) "收起" else "新建/导入图标包",
+                modifier = Modifier.rotate(if (fabOpen) 45f else 0f),
             )
+        }
+    }
+
+    // 从已安装导入：底部弹层列出扫描到的图标包应用
+    if (showInstalledPacks) {
+        LaunchedEffect(Unit) { onLoadInstalledIconPacks() }
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showInstalledPacks = false }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 20.dp),
+            ) {
+                Text("从已安装导入", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
+                Text(
+                    "扫描本机上带 appfilter 的图标包应用",
+                    fontSize = 12.sp, color = Muted,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Spacer(Modifier.height(12.dp))
+                when {
+                    iconPacksLoading -> Row(
+                        Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                        horizontalArrangement = Arrangement.Center,
+                    ) { CircularProgressIndicator(color = Accent) }
+                    installedIconPacks.isEmpty() -> Text(
+                        "未发现图标包应用（本机没有安装图标包）",
+                        fontSize = 13.sp, color = Muted,
+                        modifier = Modifier.padding(vertical = 24.dp),
+                    )
+                    else -> installedIconPacks.forEach { app ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onImportInstalledIconPack(app) { ok ->
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            if (ok != null) "已导入「${app.label}」" else "导入失败：无法识别其中的图标",
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                        if (ok != null) showInstalledPacks = false
+                                    }
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                Modifier.size(48.dp).background(AccentSoft, RoundedCornerShape(12.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (app.icon != null) {
+                                    Image(
+                                        bitmap = app.icon.asImageBitmap(),
+                                        contentDescription = app.label,
+                                        modifier = Modifier.size(32.dp),
+                                    )
+                                } else {
+                                    Text(
+                                        app.label.firstOrNull()?.toString() ?: "?",
+                                        fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Accent,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(app.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
+                                Text(app.packageName, fontSize = 11.sp, color = Muted)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -256,6 +407,7 @@ fun PackListScreen(
                 TextButton(onClick = { deleting = null }) { Text("取消", color = Muted) }
             },
         )
+    }
     }
 }
 
@@ -348,6 +500,34 @@ private fun CoverCollage(pack: Pack, iconFile: (String, String) -> File?) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** 速度盘条目：文字标签胶囊 + 小号圆形按钮。 */
+@Composable
+private fun SpeedDialItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            label,
+            fontSize = 13.sp, color = Ink,
+            modifier = Modifier
+                .background(Surface, RoundedCornerShape(12.dp))
+                .border(1.dp, Line, RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+        Box(
+            Modifier
+                .size(44.dp)
+                .shadow(3.dp, CircleShape)
+                .background(Surface, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = label, tint = Accent, modifier = Modifier.size(20.dp))
         }
     }
 }

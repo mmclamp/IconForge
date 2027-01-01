@@ -31,7 +31,7 @@ import java.util.zip.ZipInputStream;
  * <p>Four steps, reported through {@link Progress}:
  * <ol>
  *   <li>Check the template contains the required entries.</li>
- *   <li>Unzip to {@code workDir/template}, inject icons/masks/wallpapers,
+ *   <li>Unzip to {@code workDir/template}, inject icons/masks/launcher icon,
  *       rewrite resources.arsc (strings, drawable/raw entries, package name),
  *       rewrite binary Manifest/appfilter/drawable XML, generate the plaintext
  *       assets/appfilter.xml + assets/drawable.xml twins, drop old signatures.</li>
@@ -65,7 +65,6 @@ public final class PackExporter {
         public float scaleFactor;
         public List<IconEntry> icons;
         public File iconBack, iconMask, iconUpon, launcherIcon;
-        public List<File> wallpapers;
         public PrivateKey privateKey;
         public X509Certificate certificate;
         public Progress progress;
@@ -77,7 +76,6 @@ public final class PackExporter {
             "res/xml/appfilter.xml",
             "res/xml/drawable.xml",
     };
-    private static final int MAX_WALLPAPERS = 5;
 
     public static void export(Request r) throws Exception {
         validate(r);
@@ -127,10 +125,6 @@ public final class PackExporter {
 
     private static void inject(Request r, File dir) throws IOException {
         List<IconEntry> icons = r.icons == null ? Collections.emptyList() : r.icons;
-        List<File> wallpapers = existingFiles(r.wallpapers);
-        if (wallpapers.size() > MAX_WALLPAPERS) {
-            wallpapers = wallpapers.subList(0, MAX_WALLPAPERS);
-        }
 
         ArscEditor arsc = ArscEditor.parse(read(new File(dir, "resources.arsc")));
         AxmlEditor manifest = AxmlEditor.parse(read(new File(dir, "AndroidManifest.xml")));
@@ -170,8 +164,6 @@ public final class PackExporter {
         setStringIfPresent(arsc, "version", r.versionName);
         setStringIfPresent(arsc, "description", r.description);
         setStringIfPresent(arsc, "request_email", r.requestEmail);
-        int wallpaperCount = Math.max(1, wallpapers.size());
-        setStringIfPresent(arsc, "num_wallpapers", String.valueOf(wallpaperCount));
 
         // Placeholder clone indices must be captured before appending/deleting.
         // Locate the placeholder <item> by tag: relying on a fixed position silently
@@ -229,13 +221,6 @@ public final class PackExporter {
                 plainAppfilter.append("    <item component=\"").append(xmlEscape(component))
                         .append("\" drawable=\"").append(xmlEscape(name)).append("\" />\n");
             }
-        }
-
-        // Wallpapers as raw resources wallpaper0..N-1.
-        for (int i = 0; i < wallpapers.size(); i++) {
-            String relPath = "res/raw/wallpaper" + i + ".png";
-            copy(wallpapers.get(i), new File(dir, relPath));
-            arsc.addFileEntry("raw", "wallpaper" + i, relPath);
         }
 
         // Launcher icon: overwrite the template's ic_launcher.png wherever it
@@ -415,14 +400,6 @@ public final class PackExporter {
 
     private static void step(Request r, int step, String label) {
         if (r.progress != null) r.progress.onStep(step, label);
-    }
-
-    private static List<File> existingFiles(List<File> files) {
-        List<File> out = new ArrayList<>();
-        if (files != null) {
-            for (File f : files) if (f != null && f.isFile()) out.add(f);
-        }
-        return out;
     }
 
     private static void unzip(File zipFile, File destDir) throws IOException {

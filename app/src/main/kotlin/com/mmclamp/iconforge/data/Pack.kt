@@ -28,7 +28,8 @@ class Pack(
     var requestEmail: String = "",
     var icons: MutableList<IconItem> = mutableListOf(),
     var adaptations: MutableList<Adaptation> = mutableListOf(),
-    var wallpaperCount: Int = 0,
+    /** 待适配应用（iconId 为空串）：已加入候选、尚未绑定图标的清单，随包持久化。 */
+    var pendingApps: MutableList<Adaptation> = mutableListOf(),
     var launcherIconName: String? = null,
 ) {
     /** 应用包名：未设置时按 id 自动生成合法包名。 */
@@ -46,7 +47,7 @@ class Pack(
 
 /**
  * JSON 序列化（org.json，框架自带）。按 SPEC.md「数据存储」分三个文件、各自单一数据源：
- *   pack.json         仅元数据
+ *   pack.json         仅元数据（含待适配清单 pendingApps）
  *   icons.json        图标清单
  *   adaptations.json  适配清单
  */
@@ -66,7 +67,7 @@ object PackCodec {
         put("applicationId", p.applicationId)
         put("scaleFactor", p.scaleFactor.toDouble())
         put("requestEmail", p.requestEmail)
-        put("wallpaperCount", p.wallpaperCount)
+        put("pendingApps", adaptationsToJson(p.pendingApps))
         put("launcherIconName", p.launcherIconName ?: "")
     }
 
@@ -80,7 +81,7 @@ object PackCodec {
         applicationId = o.optString("applicationId"),
         scaleFactor = o.optDouble("scaleFactor", 1.0).toFloat(),
         requestEmail = o.optString("requestEmail"),
-        wallpaperCount = o.optInt("wallpaperCount", 0),
+        pendingApps = adaptationsFromJson(o.optJSONArray("pendingApps")).toMutableList(),
         launcherIconName = o.optString("launcherIconName").takeIf { it.isNotBlank() },
     )
 

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Contrast
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Info
@@ -34,15 +36,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mmclamp.iconforge.data.ThemeMode
 import com.mmclamp.iconforge.ui.theme.Accent
+import com.mmclamp.iconforge.ui.theme.AccentOptions
 import com.mmclamp.iconforge.ui.theme.Bg
 import com.mmclamp.iconforge.ui.theme.Ink
 import com.mmclamp.iconforge.ui.theme.Line
+import com.mmclamp.iconforge.ui.theme.LocalPalette
 import com.mmclamp.iconforge.ui.theme.Muted
 import com.mmclamp.iconforge.ui.theme.Surface
 
@@ -56,6 +61,8 @@ fun SettingsScreen(
     onSetUseLiquidGlass: (Boolean) -> Unit,
     themeMode: ThemeMode,
     onSetThemeMode: (ThemeMode) -> Unit,
+    accentKey: String,
+    onSetAccentKey: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     Column(
@@ -105,6 +112,43 @@ fun SettingsScreen(
             description = "暖黑底，夜间观看更舒适",
             onClick = { onSetThemeMode(ThemeMode.DARK) },
         )
+
+        SectionHeader("强调色", "全局主色，按钮、指示器与高亮即时跟随")
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // 深浅色模式下各用对应亮度版本的色板
+            val isDarkBg = LocalPalette.current.bg.luminance() < 0.5f
+            AccentOptions.forEach { option ->
+                val swatch = if (isDarkBg) option.dark else option.light
+                val selected = accentKey == option.key
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .aspectRatio(1f)
+                        .background(swatch, CircleShape)
+                        .border(
+                            if (selected) 2.5.dp else 1.dp,
+                            if (selected) Ink else Line,
+                            CircleShape,
+                        )
+                        .clickable { onSetAccentKey(option.key) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) {
+                        Icon(
+                            Icons.Outlined.Check,
+                            contentDescription = option.label,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+        }
 
         SectionHeader("导航栏样式", "包编辑器底部的导航栏观感，切换后立即生效")
 

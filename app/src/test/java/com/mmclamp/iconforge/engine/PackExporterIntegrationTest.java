@@ -49,8 +49,6 @@ public class PackExporterIntegrationTest {
         Files.write(iconPng.toPath(), PNG);
         File maskPng = new File(tmp.getRoot(), "mask.png");
         Files.write(maskPng.toPath(), PNG);
-        File wallpaper = new File(tmp.getRoot(), "wallpaper.png");
-        Files.write(wallpaper.toPath(), PNG);
 
         PackExporter.IconEntry icon = new PackExporter.IconEntry();
         icon.drawableName = "weixin";
@@ -75,7 +73,6 @@ public class PackExporterIntegrationTest {
         r.icons = Collections.singletonList(icon);
         r.iconMask = maskPng;
         r.launcherIcon = iconPng;
-        r.wallpapers = Collections.singletonList(wallpaper);
         r.privateKey = kp.getPrivate();
         r.certificate = SigningIdentity.createSelfSignedCertificate(kp, "IconForge Test");
         final List<Integer> steps = new ArrayList<>();
@@ -93,7 +90,6 @@ public class PackExporterIntegrationTest {
             assertNotNull(zip.getEntry("assets/drawable.xml"));
             assertNotNull(zip.getEntry("res/drawable-nodpi/weixin.png"));
             assertNotNull(zip.getEntry("res/drawable-nodpi/iconmask1.png"));
-            assertNotNull(zip.getEntry("res/raw/wallpaper0.png"));
             // v1 signature present.
             assertTrue(zip.stream().anyMatch(e -> e.getName().startsWith("META-INF/")
                     && e.getName().endsWith(".SF")));

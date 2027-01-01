@@ -39,7 +39,7 @@
 | 模块 | 说明 | 状态 |
 |---|---|---|
 | `engine/` 打包引擎 | 纯 Java、JVM 可测：ArscEditor / AxmlEditor / StringPool / ZipAlignWriter / PackExporter / SigningIdentity | ✅ 已完成，单测 + 集成测试通过 |
-| UI 设计 | Figma：设计系统 + 制作端 4 屏 + 模板端 3 屏 | ✅ 已完成 |
+| UI 设计 | Figma：设计系统 + 制作端 4 屏 + 模板端 2 屏 | ✅ 已完成 |
 | `app/` 制作端 | Kotlin + Jetpack Compose + Material Design，包名 `com.mmclamp.iconforge`，minSdk 26 / targetSdk 35 | 🚧 待开发 |
 | `template/` 图标包模板 | 轻量模板 App，构建时把其 APK 拷入制作端 `assets/template.apk` | 🚧 待开发 |
 | CI | GitHub Actions：构建 + 单测 + artifact，tag 触发 Release | 🚧 待配置 |
@@ -53,24 +53,24 @@
    - 图标：网格展示、多选导入 PNG、改名/删除；
    - 适配：为图标绑定已安装应用的组件（包名 + Activity），未适配应用提示；
    - 外观：名称/作者/描述/版本/应用包名/启动图标/遮罩（iconback、iconmask、
-     iconupon）/缩放 factor/壁纸（≤5 张）/申请邮箱；
+     iconupon）/缩放 factor/申请邮箱；
    - 导出：导出前检查清单、四步进度、SAF 保存、导出后可直接安装；
 3. **签名身份**：首次导出自动生成 RSA 2048 密钥存应用私有目录；可查看指纹、
    导出/导入 PKCS12 keystore。
 
 数据存储（应用私有目录，JSON + PNG 文件，无数据库依赖）：
 `packs/<packId>/pack.json`、`icons/`、`icons.json`、`adaptations.json`、
-`masks/`、`wallpapers/`、`launcher.png`。细节见 SPEC.md。
+`masks/`、`launcher.png`。细节见 SPEC.md。
 
 ## 5. 模板端方案
 
-- 页面：图标（读 `assets/drawable.xml` 网格展示）/ 壁纸（按 `num_wallpapers`
-  读 raw 资源，可设壁纸/保存）/ 关于与申请（包信息 + 未适配应用邮件申请）；
+- 页面：图标（读 `assets/drawable.xml` 网格展示）/ 关于与申请（包信息 +
+  未适配应用邮件申请）；
 - Manifest 声明主流启动器的图标包 Intent（Nova、ADW、Apex、Smart、GO、
   Sony、LG、Next、TSF、Turbo、Solo、Atom、LauncherPro 等）；
-- 占位资源：二进制 + 明文双份 appfilter/drawable、placeholder 图、wallpaper0、
+- 占位资源：二进制 + 明文双份 appfilter/drawable、placeholder 图、
   启动图标、字符串资源（app_name/author/version/description/main_title/
-  request_email/num_wallpapers/template_flag）；
+  request_email/template_flag）；
 - 权限最小化：不声明 INTERNET，仅申请页扫描应用所需的 QUERY_ALL_PACKAGES；
 - 运行时按 `getPackageName()` 动态解析资源，配合引擎改包名实现多包共存。
 
@@ -124,9 +124,11 @@
 
 ## 10. 底部导航：iOS 液态玻璃悬浮栏
 
-制作端包编辑器的底部 Tab（图标 / 适配 / 外观 / 导出）与模板端底部 Tab
-（图标 / 壁纸 / 关于）采用 iOS 风格的悬浮玻璃胶囊导航栏。
-研究记录见仓库外研究报告，此处只记落地方案。
+制作端包编辑器的底部 Tab（图标 / 适配 / 外观 / 导出）、适配页二级 Tab
+（已适配 / 待适配）与模板端底部 Tab（图标 / 关于）统一采用
+iOS 风格的悬浮玻璃胶囊导航栏。
+项目级 UX 规范以 DESIGN.md 第 7 节为准；研究记录见仓库外研究报告，
+此处只记落地方案。
 
 ### 结构与动效模式
 
@@ -149,8 +151,9 @@
 
 ### 依赖与降级
 
-- 依赖 miuix-blur，
-  二选一；版本锁定并在 README 注明出处与许可证。
+- 制作端依赖 miuix-blur（版本锁定并在 README 注明出处与许可证）；
+  模板端保持零依赖纯框架 View，用 40% 白胶囊 + 高光描边 + 投影 +
+  `OvershootInterpolator` 弹簧实现等价观感与手感，见 DESIGN.md §7.2–7.3。
 - AGSL RuntimeShader 需 Android 13+；不支持时降级为不透明胶囊 +
   强调色 15% 指示器色块（图标反色靠反向平移的 Tab 副本）。
 - 设置中提供开关（液态玻璃 / 普通底栏），低端机默认关模糊保性能。

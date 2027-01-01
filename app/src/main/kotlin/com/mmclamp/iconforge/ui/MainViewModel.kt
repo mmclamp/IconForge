@@ -45,6 +45,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 有桌面入口的已安装应用（适配页候选）。 */
     private val _installedApps = MutableStateFlow<List<AppInfo>>(emptyList())
 
+    /** 已加入待适配、尚未绑定图标的应用；真源在 pack.pendingApps 里，随包持久化，退出/重启不丢。 */
+    private val _pendingApps = MutableStateFlow<List<AppInfo>>(emptyList())
+
     /** 导出流程状态。 */
     private val _export = MutableStateFlow<ExportState>(ExportState.Idle)
 
@@ -54,13 +57,28 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 主题模式：跟随系统 / 浅色 / 深色（设置页可切换）。 */
     private val _themeMode = MutableStateFlow(AppSettings.themeMode(app))
 
+    /** 强调色 key（AccentOptions 之一，设置页可切换）。 */
+    private val _accentKey = MutableStateFlow(AppSettings.accentKey(app))
+
+    /** 已导出的 APK 列表（files/exports/，导出页管理用）。 */
+    private val _exportedApks = MutableStateFlow<List<File>>(emptyList())
+
+    /** 已安装的图标包应用（含 appfilter 资源/资产），从已安装导入用。 */
+    private val _installedIconPacks = MutableStateFlow<List<AppInfo>>(emptyList())
+    private val _iconPacksLoading = MutableStateFlow(false)
+
     val packs: StateFlow<List<Pack>> = _packs.asStateFlow()
     val loading: StateFlow<Boolean> = _loading.asStateFlow()
     val currentPack: StateFlow<Pack?> = _currentPack.asStateFlow()
     val installedApps: StateFlow<List<AppInfo>> = _installedApps.asStateFlow()
+    val pendingApps: StateFlow<List<AppInfo>> = _pendingApps.asStateFlow()
     val export: StateFlow<ExportState> = _export.asStateFlow()
     val useLiquidGlass: StateFlow<Boolean> = _useLiquidGlass.asStateFlow()
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+    val accentKey: StateFlow<String> = _accentKey.asStateFlow()
+    val exportedApks: StateFlow<List<File>> = _exportedApks.asStateFlow()
+    val installedIconPacks: StateFlow<List<AppInfo>> = _installedIconPacks.asStateFlow()
+    val iconPacksLoading: StateFlow<Boolean> = _iconPacksLoading.asStateFlow()
 
     /** 切换底栏样式并持久化（设置页调用）。 */
     fun setUseLiquidGlass(value: Boolean) {
@@ -73,6 +91,145 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _themeMode.value = mode
         AppSettings.setThemeMode(getApplication(), mode)
     }
+
+    /** 切换强调色并持久化（设置页调用）。 */
+    fun setAccentKey(key: String) {
+        _accentKey.value = key
+        AppSettings.setAccentKey(getApplication(), key)
+    }
+
+    // ---- 导入已有图标包 APK --------------------------------------------------
+
+    /**
+     * 首页「导入图标包」：解析社区格式图标包 APK（drawable PNG + appfilter.xml），
+     * 以文件名为包名创建新图标包，批量写入图标与适配。
+     * onDone 在主线程回调，参数为新包 id（失败为 null，已记日志）。
+     */
+    fun importPackApk(uri: Uri, onDone: (String?) -> Unit = {}) = runIo {
+        try {
+            val resolver = getApplication<Application>().contentResolver
+            val apk = resolver.openInputStream(uri)?.use { it.readBytes() }
+            if (apk == null) { post(onDone, null); return@runIo }
+            val name = queryDisplayName(uri)?.takeIf { it.isNotBlank() } ?: "导入的图标包"
+            post(onDone, createPackFromParsed(
+                com.mmclamp.iconforge.engine.IconPackApkParser.parse(apk), name,
+            ))
+        } catch (e: Exception) {
+            Log.e(TAG, "导入图标包失败", e)
+            post(onDone, null)
+        }
+    }
+
+    /** 从已安装的图标包应用导入：读其 base.apk（world-readable）走同一解析管道。 */
+    fun importInstalledIconPack(pack: AppInfo, onDone: (String?) -> Unit = {}) = runIo {
+        try {
+            val pm = getApplication<Application>().packageManager
+            val source = pm.getApplicationInfo(pack.packageName, 0).sourceDir
+                ?: return@runIo post(onDone, null)
+            val apk = File(source).readBytes()
+            post(onDone, createPackFromParsed(
+                com.mmclamp.iconforge.engine.IconPackApkParser.parse(apk), pack.label,
+            ))
+        } catch (e: Exception) {
+            Log.e(TAG, "从已安装导入图标包失败: ${pack.packageName}", e)
+            post(onDone, null)
+        }
+    }
+
+    /** 解析结果落地成新图标包；无图标返回 null。图标包名可读时按名称建包。 */
+    private fun createPackFromParsed(
+        parsed: com.mmclamp.iconforge.engine.IconPackApkParser.Parsed,
+        name: String,
+    ): String? {
+        if (parsed.icons.isEmpty()) return null
+        val p = repository.createPack(name)
+        repository.bulkImport(
+            p.id,
+            parsed.icons.map { it.name to it.png },
+            parsed.components.map { c ->
+                Adaptation(
+                    iconId = c.drawable,
+                    packageName = c.packageName,
+                    activity = c.activity,
+                    appLabel = c.packageName.substringAfterLast('.'),
+                )
+            },
+        )
+        _packs.value = repository.listPacks()
+        Log.i(TAG, "导入图标包：${p.name}，${parsed.icons.size} 图标，${parsed.components.size} 适配")
+        return p.id
+    }
+
+    /** 扫描已安装应用找图标包：声明了 appfilter 资源或 assets 资产的应用。 */
+    fun ensureIconPacksLoaded() {
+        if (_installedIconPacks.value.isNotEmpty() || _iconPacksLoading.value) return
+        _iconPacksLoading.value = true
+        runIo {
+            try {
+                _installedIconPacks.value = detectInstalledIconPacks()
+            } catch (e: Exception) {
+                Log.e(TAG, "扫描已安装图标包失败", e)
+            } finally {
+                _iconPacksLoading.value = false
+            }
+        }
+    }
+
+    private fun detectInstalledIconPacks(): List<AppInfo> {
+        val context: Context = getApplication()
+        val pm = context.packageManager
+        val pkgs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getInstalledPackages(android.content.pm.PackageManager.PackageInfoFlags.of(
+                android.content.pm.PackageManager.GET_META_DATA.toLong(),
+            ))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getInstalledPackages(android.content.pm.PackageManager.GET_META_DATA)
+        }
+        return pkgs.mapNotNull { info ->
+            val pkg = info.packageName
+            if (pkg == context.packageName) return@mapNotNull null
+            try {
+                val res = pm.getResourcesForApplication(pkg)
+                val hasXmlRes = res.getIdentifier("appfilter", "xml", pkg) != 0
+                val hasAsset = try {
+                    context.createPackageContext(pkg, 0).assets.open("appfilter.xml").use { true }
+                } catch (e: Exception) { false }
+                if (!hasXmlRes && !hasAsset) return@mapNotNull null
+                val appInfo = pm.getApplicationInfo(pkg, 0)
+                AppInfo(
+                    label = pm.getApplicationLabel(appInfo).toString(),
+                    packageName = pkg,
+                    activity = "",
+                    icon = try {
+                        pm.getApplicationIcon(appInfo).toBitmap(72, 72)
+                    } catch (e: Exception) { null },
+                )
+            } catch (e: Exception) {
+                Log.w(TAG, "检查图标包失败: $pkg", e)
+                null
+            }
+        }.sortedBy { it.label.lowercase() }
+    }
+
+    // ---- 已导出 APK 管理 -----------------------------------------------------
+
+    /** 刷新已导出 APK 列表（导出页进入时与导出完成、删除后调用）。 */
+    fun refreshExportedApks() = runIo {
+        _exportedApks.value = exportsDir()
+            .listFiles { f -> f.isFile && f.name.endsWith(".apk") }
+            ?.sortedByDescending { it.lastModified() }
+            .orEmpty()
+    }
+
+    /** 删除单个已导出 APK 后刷新列表。 */
+    fun deleteExportedApk(file: File) = runIo {
+        file.delete()
+        refreshExportedApks()
+    }
+
+    private fun exportsDir(): File =
+        File(getApplication<Application>().filesDir, "exports").apply { mkdirs() }
 
     init {
         refresh()
@@ -95,14 +252,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openPack(packId: String) = runIo {
-        _currentPack.value = repository.loadPack(packId)
+        val p = repository.loadPack(packId)
+        _currentPack.value = p
+        syncPendingFromPack(p)
     }
 
     /** 重新从磁盘读取当前包（编辑操作完成后刷新界面）。 */
     fun reloadCurrentPack() = runIo {
         val id = _currentPack.value?.id ?: return@runIo
-        _currentPack.value = repository.loadPack(id)
+        val p = repository.loadPack(id)
+        _currentPack.value = p
         _packs.value = repository.listPacks()
+        syncPendingFromPack(p)
     }
 
     /** 在后台线程里对当前包执行一次修改并持久化，随后刷新界面。 */
@@ -114,6 +275,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 repository.savePack(p)
                 _currentPack.value = p
                 _packs.value = repository.listPacks()
+                syncPendingFromPack(p)
             }
         } catch (e: Exception) {
             android.util.Log.e(TAG, "保存图标包失败", e)
@@ -123,6 +285,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 关闭编辑器回到首页；包已即时持久化，无需额外保存步骤。 */
     fun closePack() {
         _currentPack.value = null
+        _pendingApps.value = emptyList()
         _export.value = ExportState.Idle
         refresh()
     }
@@ -185,7 +348,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 图标 PNG 文件（供 UI 解码缩略图）。 */
     fun iconFile(packId: String, iconId: String): File = repository.iconFile(packId, iconId)
 
-    // ---- 遮罩 / 壁纸 / 启动图标 ------------------------------------------------
+    // ---- 遮罩 / 启动图标 ----------------------------------------------------------
 
     /** 设置遮罩 PNG（kind = iconback / iconmask / iconupon），content 返回是否成功。 */
     fun setMask(kind: String, uri: Uri, onDone: (Boolean) -> Unit = {}) {
@@ -205,28 +368,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun addWallpaper(uri: Uri, onDone: (Boolean) -> Unit = {}) {
-        val pack = _currentPack.value ?: return postBool(onDone, false)
-        runIo {
-            val bytes = readPng(uri)
-            val index = bytes?.let { repository.addWallpaper(pack.id, it) } ?: -1
-            val ok = index >= 0
-            if (ok) _currentPack.value = repository.loadPack(pack.id)
-            postBool(onDone, ok)
-        }
-    }
-
-    fun deleteWallpaper(index: Int) {
-        val pack = _currentPack.value ?: return
-        runIo {
-            repository.deleteWallpaper(pack.id, index)
-            _currentPack.value = repository.loadPack(pack.id)
-        }
-    }
-
     fun maskFile(packId: String, kind: String): File? = repository.maskFile(packId, kind)
-
-    fun wallpaperFile(packId: String, index: Int): File? = repository.wallpaperFile(packId, index)
 
     fun setLauncherIcon(uri: Uri, onDone: (Boolean) -> Unit = {}) {
         val pack = _currentPack.value ?: return postBool(onDone, false)
@@ -241,9 +383,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- 适配 ---------------------------------------------------------------
 
-    /** 把已安装应用绑定到当前包的某个图标上（同一应用组件只保留一条）。 */
+    /** 把已安装应用绑定到当前包的某个图标上（同一应用组件只保留一条），并从待适配清单移除。 */
     fun bindApp(iconId: String, app: AppInfo) {
         val pack = _currentPack.value ?: return
+        // 适配 + 待适配移除放在同一次持久化里，避免两次 loadPack/savePack 交叉覆盖
         updateCurrentPack { p ->
             p.adaptations.removeAll {
                 it.packageName == app.packageName && it.activity == app.activity
@@ -256,6 +399,39 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     appLabel = app.label,
                 ),
             )
+            p.pendingApps.removeAll {
+                it.packageName == app.packageName && it.activity == app.activity
+            }
+        }
+    }
+
+    /** 将搜索中选中的应用批量加入「待适配」，自动忽略已适配与已在待适配中的应用。 */
+    fun addPendingApps(apps: List<AppInfo>) {
+        if (apps.isEmpty()) return
+        updateCurrentPack { p ->
+            val adapted = p.adaptations.map { "${it.packageName}/${it.activity}" }.toSet()
+            val existing = p.pendingApps.map { "${it.packageName}/${it.activity}" }.toSet()
+            apps.forEach { a ->
+                val key = "${a.packageName}/${a.activity}"
+                if (key !in adapted && key !in existing) {
+                    p.pendingApps.add(
+                        Adaptation(
+                            iconId = "",
+                            packageName = a.packageName,
+                            activity = a.activity,
+                            appLabel = a.label,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun removePendingApp(app: AppInfo) {
+        updateCurrentPack { p ->
+            p.pendingApps.removeAll {
+                it.packageName == app.packageName && it.activity == app.activity
+            }
         }
     }
 
@@ -283,6 +459,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             p.adaptations.removeAll { it.packageName == pkg && it.activity == act }
             p.adaptations.add(Adaptation(iconId = iconId, packageName = pkg, activity = act, appLabel = label))
         }
+    }
+
+    /** 从 pack 的持久化待适配清单同步内存 UI 状态；图标尽力从已安装应用列表取，取不到用字母占位。 */
+    private fun syncPendingFromPack(p: Pack?) {
+        val installed = _installedApps.value.associateBy { "${it.packageName}/${it.activity}" }
+        _pendingApps.value = p?.pendingApps?.map { a ->
+            val key = "${a.packageName}/${a.activity}"
+            installed[key] ?: AppInfo(
+                label = a.appLabel.ifBlank { a.packageName },
+                packageName = a.packageName,
+                activity = a.activity,
+            )
+        } ?: emptyList()
     }
 
     /** 加载有桌面入口的已安装应用列表（首次调用时加载，结果缓存）。 */
@@ -372,8 +561,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     iconMask = repository.maskFile(pack.id, "iconmask")
                     iconUpon = repository.maskFile(pack.id, "iconupon")
                     launcherIcon = repository.launcherIconFile(pack.id)
-                    wallpapers = (0 until pack.wallpaperCount)
-                        .mapNotNull { repository.wallpaperFile(pack.id, it) }
                     progress = PackExporter.Progress { step, label ->
                         _export.value = ExportState.Running(step, label)
                     }
@@ -381,6 +568,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 PackExporter.export(request)
                 Log.i(TAG, "导出完成：${out.absolutePath} 指纹=${com.mmclamp.iconforge.engine.SigningIdentity.fingerprint(cert)}")
                 _export.value = ExportState.Done(out)
+                refreshExportedApks()
             } catch (e: Exception) {
                 Log.e(TAG, "导出失败", e)
                 _export.value = ExportState.Error(e.message ?: "未知错误")
@@ -404,6 +592,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun post(onDone: (Int) -> Unit, value: Int) {
+        viewModelScope.launch { onDone(value) }
+    }
+
+    private fun post(onDone: (String?) -> Unit, value: String?) {
         viewModelScope.launch { onDone(value) }
     }
 

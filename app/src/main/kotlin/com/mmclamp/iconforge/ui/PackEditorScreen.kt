@@ -5,27 +5,30 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -36,37 +39,58 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,15 +101,18 @@ import com.mmclamp.iconforge.data.Adaptation
 import com.mmclamp.iconforge.data.IconItem
 import com.mmclamp.iconforge.data.Pack
 import com.mmclamp.iconforge.ui.theme.Accent
+import com.mmclamp.iconforge.ui.theme.AccentSoft
 import com.mmclamp.iconforge.ui.theme.Bg
 import com.mmclamp.iconforge.ui.theme.Ink
 import com.mmclamp.iconforge.ui.theme.Line
 import com.mmclamp.iconforge.ui.theme.Muted
 import com.mmclamp.iconforge.ui.theme.Success
 import com.mmclamp.iconforge.ui.theme.Surface
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private val TABS = listOf(
     BottomTab("图标", Icons.Outlined.Image),
@@ -99,6 +126,34 @@ private fun toast(context: android.content.Context, message: String) {
     Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 }
 
+/** 安装导出的 APK。要点：
+ * 1. manifest 必须声明 REQUEST_INSTALL_PACKAGES，否则 intent 被系统静默丢弃（点了没反应）；
+ * 2. 首次使用需「安装未知应用」授权：未授权时 ColorOS 会静默吞掉安装请求（连确认页都不弹），
+ *    先带用户去本应用的授权开关页，允许一次后续直接走安装流程；
+ * 3. 走 ACTION_INSTALL_PACKAGE + FileProvider URI（本 ROM 实测可用）；
+ *    PackageInstaller 会话方案在此 ROM 上 commit 成功但确认页从不出现，弃用。 */
+private fun installApk(context: android.content.Context, apk: java.io.File) {
+    if (!context.packageManager.canRequestPackageInstalls()) {
+        val consent = Intent(
+            android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:${context.packageName}"),
+        )
+        runCatching { context.startActivity(consent) }
+            .onFailure { toast(context, "请在系统设置中允许本应用「安装未知应用」后重试") }
+        return
+    }
+    val uri = androidx.core.content.FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.exports",
+        apk,
+    )
+    val install = Intent(Intent.ACTION_INSTALL_PACKAGE)
+        .setDataAndType(uri, "application/vnd.android.package-archive")
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    runCatching { context.startActivity(install) }
+        .onFailure { toast(context, "无法启动安装器：${it.message ?: "未知错误"}") }
+}
+
 /**
  * 02-04 包编辑器（DESIGN.md §3-02~04）：底部 Tab 图标 / 适配 / 外观 / 导出。
  * 图标 Tab：SAF 多选导入 PNG + 网格管理；适配 Tab：绑定已安装应用；
@@ -110,9 +165,20 @@ fun PackEditorScreen(
     viewModel: MainViewModel,
     onBack: () -> Unit,
 ) {
-    // rememberSaveable：旋转/重建后仍停留在原来的 Tab
-    var tab by rememberSaveable(pack.id) { mutableIntStateOf(0) }
+    // Pager 驱动 Tab：内容区可左右滑动切换；rememberPagerState 自带 saveable，旋转后停留原 Tab
+    val scope = rememberCoroutineScope()
+    val pagerState = rememberPagerState { TABS.size }
+    // Tab 切走时 Pager 会回收离屏页组合；用 SaveableStateHolder 按 Tab 保留其表单状态，
+    // 否则「外观」等页面里未保存的输入会在切回来时被重置为 pack 的旧值。
+    val saveableStateHolder = rememberSaveableStateHolder()
     val backdrop = rememberLayerBackdrop()
+    // 平滑落位：点击 Tab、拖动松手、滑动松手共用同一 spring 规格（无过冲，不回弹）
+    val bouncySnap = remember {
+        spring<Float>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+        )
+    }
 
     Box(
         Modifier
@@ -160,32 +226,68 @@ fun PackEditorScreen(
                 }
             }
 
-            // Tab 内容切换：淡入 + 轻微滑动，比硬切柔和
-            AnimatedContent(
-                targetState = tab,
-                transitionSpec = {
-                    (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { it / 16 })
-                        .togetherWith(fadeOut(tween(110)))
-                },
-                label = "editorTab",
-            ) { t ->
-                when (t) {
-                    0 -> IconsTab(pack, viewModel, onOpenAdaptations = { tab = 1 })
-                    1 -> AdaptTab(pack, viewModel)
-                    2 -> AppearanceTab(pack, viewModel)
-                    else -> ExportTab(pack, viewModel)
+            // 内容区左右滑动切换 Tab；指示器由 Pager offset 驱动跟手，松手 Q 弹落位。
+            // 离屏页保持组合，配合 SaveableStateHolder 保留各页表单状态。
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                beyondViewportPageCount = TABS.size - 1,
+            ) { page ->
+                saveableStateHolder.SaveableStateProvider(page) {
+                    // 移出视野的页面随位移距离淡隐：快速切换/跨页甩动时相邻页不再拖影。
+                    // graphicsLayer lambda 内读 Pager 状态：每帧只改层 alpha，不触发重组。
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val distance = abs(
+                                    pagerState.currentPage - page +
+                                        pagerState.currentPageOffsetFraction,
+                                )
+                                alpha = 1f - distance.coerceIn(0f, 1f)
+                            },
+                    ) {
+                        when (page) {
+                            0 -> IconsTab(pack, viewModel, onOpenAdaptations = {
+                                scope.launch { pagerState.animateScrollToPage(1, 0f, bouncySnap) }
+                            })
+                            1 -> AdaptTab(pack, viewModel)
+                            2 -> AppearanceTab(pack, viewModel)
+                            else -> ExportTab(pack, viewModel)
+                        }
+                    }
                 }
             }
         }
 
-        // 底栏：设置页可在液态玻璃 / Material Design 之间切换
+        // 底栏：设置页可在液态玻璃 / Material Design 之间切换。
+        // 按住底栏拖动：内容实时跟手（scrollToPage 整数页 + 小数偏移），
+        // 松手落到哪个 Tab 就 spring 落位。
+        var barDragProgress by remember { mutableStateOf<Float?>(null) }
         val useLiquidGlass by viewModel.useLiquidGlass.collectAsStateWithLifecycle()
         if (useLiquidGlass) {
             LiquidGlassBottomBar(
                 tabs = TABS,
-                selected = tab,
-                onSelect = { tab = it },
+                selected = barDragProgress?.roundToInt()?.coerceIn(0, TABS.size - 1)
+                    ?: pagerState.currentPage,
+                onSelect = { page ->
+                    barDragProgress = null // 点击确认：清掉预览，选中态交回 Pager
+                    scope.launch { pagerState.animateScrollToPage(page, 0f, bouncySnap) }
+                },
                 backdrop = backdrop,
+                // 指示器位置 = Pager 连续位置（内容滑动 1:1 跟手）；按住底栏拖动时显示
+                // 由底栏内部接管（贴手 + REACH/GLIDE 手感），拖动过程只做高亮预览，
+                // 内容页不跟着切，松手才落到对应页。
+                selectedProgress = pagerState.currentPage + pagerState.currentPageOffsetFraction,
+                onDragProgress = { barDragProgress = it },
+                onDragEnd = { target ->
+                    barDragProgress = null
+                    // 松手才切页：spring 落位滑向落点 Tab；底栏指示器同步 GLIDE，
+                    // 两边收敛后无缝交还跟随。
+                    scope.launch { pagerState.animateScrollToPage(target, 0f, bouncySnap) }
+                },
+                // 按下预览后触摸未成形（划出边界/被取消）：回滚按下时的高亮
+                onPreviewCancel = { barDragProgress = null },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         } else {
@@ -196,8 +298,10 @@ fun PackEditorScreen(
             ) {
                 TABS.forEachIndexed { i, t ->
                     NavigationBarItem(
-                        selected = tab == i,
-                        onClick = { tab = i },
+                        selected = pagerState.currentPage == i,
+                        onClick = {
+                            scope.launch { pagerState.animateScrollToPage(i, 0f, bouncySnap) }
+                        },
                         icon = {
                             Icon(
                                 t.icon,
@@ -232,27 +336,21 @@ private fun IconsTab(pack: Pack, viewModel: MainViewModel, onOpenAdaptations: ()
     // 点击瓦片弹出操作菜单（重命名 / 适配管理 / 删除），比裸露的"删除"小字更好按
     var actionFor by remember { mutableStateOf<String?>(null) }
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        Row(
-            Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "共 ${pack.icons.size} 个图标",
-                fontSize = 13.sp, color = Muted,
-                modifier = Modifier.weight(1f),
-            )
-            Button(
-                onClick = { pickPngs.launch(arrayOf("image/png")) },
-                colors = ButtonDefaults.buttonColors(containerColor = Accent),
-                shape = RoundedCornerShape(14.dp),
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("导入 PNG", fontSize = 14.sp)
+                Text(
+                    "共 ${pack.icons.size} 个图标",
+                    fontSize = 13.sp, color = Muted,
+                    modifier = Modifier.weight(1f),
+                )
             }
-        }
 
         if (pack.icons.isEmpty()) {
-            EmptyHint("还没有图标", "点击「导入 PNG」从相册或文件多选图片")
+            EmptyHint("还没有图标", "点右下角「导入 PNG」从相册或文件多选图片")
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(4),
@@ -312,6 +410,24 @@ private fun IconsTab(pack: Pack, viewModel: MainViewModel, onOpenAdaptations: ()
                     }
                 }
             }
+        }
+        }
+
+        // 右下角：导入 PNG（圆形 FAB，悬浮于玻璃底栏上方，仅图标 Tab 显示）
+        val pngFabInteraction = remember { MutableInteractionSource() }
+        val iconsLiquid by viewModel.useLiquidGlass.collectAsStateWithLifecycle()
+        FloatingActionButton(
+            onClick = { pickPngs.launch(arrayOf("image/png")) },
+            interactionSource = pngFabInteraction,
+            shape = CircleShape,
+            containerColor = Accent,
+            contentColor = androidx.compose.ui.graphics.Color.White,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 16.dp)
+                .fabLiquidPress(iconsLiquid, pngFabInteraction),
+        ) {
+            Icon(Icons.Outlined.Add, contentDescription = "导入 PNG")
         }
     }
 
@@ -408,230 +524,128 @@ private fun IconsTab(pack: Pack, viewModel: MainViewModel, onOpenAdaptations: ()
 
 // ============================== 适配 Tab ====================================
 
+private fun appKey(app: AppInfo): String = "${app.packageName}/${app.activity}"
+
 @Composable
 private fun AdaptTab(pack: Pack, viewModel: MainViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    // 顶部二级玻璃 Tab 需要独立 backdrop：drawBackdrop 必须采样同层的兄弟内容层，
+    // 放在 layerBackdrop 内部会采不到背景，玻璃胶囊就消失了。
+    val subBackdrop = rememberLayerBackdrop()
     val apps by viewModel.installedApps.collectAsStateWithLifecycle()
+    val pending by viewModel.pendingApps.collectAsStateWithLifecycle()
     var pickingIconFor by remember { mutableStateOf<AppInfo?>(null) }
     var removing by remember { mutableStateOf<Adaptation?>(null) }
-    // 搜索：按应用名或包名过滤候选应用（不区分大小写）
-    var query by rememberSaveable { mutableStateOf("") }
-    // 手动添加适配（未安装应用）：先填包名信息，再挑图标
+    var pickerOpen by rememberSaveable { mutableStateOf(false) }
+    var subTab by rememberSaveable(pack.id) { mutableIntStateOf(0) }
+    // 自定义适配（未安装应用）：先填包名信息，再挑图标
     var showCustomDialog by remember { mutableStateOf(false) }
     var customTarget by remember { mutableStateOf<CustomTarget?>(null) }
 
     LaunchedEffect(Unit) { viewModel.ensureAppsLoaded() }
 
-    val filteredApps = apps.filter { app ->
-        query.isBlank() ||
-            app.label.contains(query, ignoreCase = true) ||
-            app.packageName.contains(query, ignoreCase = true)
-    }
+    val adaptedKeys = pack.adaptations.map { "${it.packageName}/${it.activity}" }.toSet()
+    val pendingKeys = pending.map(::appKey).toSet()
+    val candidates = apps.filterNot { appKey(it) in adaptedKeys || appKey(it) in pendingKeys }
+    val subTabs = listOf(
+        BottomTab("已适配 (${pack.adaptations.size})", Icons.Outlined.CheckCircle),
+        BottomTab("待适配 (${pending.size})", Icons.Outlined.Schedule),
+    )
 
-    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-        Text(
-            "已绑定 ${pack.adaptations.size} 条",
-            fontSize = 13.sp, color = Muted,
-            modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
-        )
-
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            placeholder = { Text("搜索应用名或包名", fontSize = 13.sp, color = Muted) },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-            // 已绑定的适配清单：应用图标（未安装用首字母占位）+ 应用名 + 包名 + 绑定的包内图标
-            if (pack.adaptations.isNotEmpty()) {
-                item {
-                    Text("绑定清单", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
-                }
-                items(pack.adaptations, key = { "${it.iconId}-${it.packageName}-${it.activity}" }) { a ->
-                    val iconName = pack.icons.firstOrNull { it.id == a.iconId }?.name ?: a.iconId
-                    // 已安装的应用取真实图标；自定义（未安装）的用首字母占位
-                    val boundApp = apps.firstOrNull { it.packageName == a.packageName }
-                    val boundIconFile = viewModel.iconFile(pack.id, a.iconId)
-                    val boundBmp = remember(a.iconId) { decodeIconPng(boundIconFile, 64) }
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .background(Surface, RoundedCornerShape(14.dp))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        // 目标应用图标
-                        Box(
-                            Modifier
-                                .size(40.dp)
-                                .background(Bg, RoundedCornerShape(10.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (boundApp?.icon != null) {
-                                Image(
-                                    bitmap = boundApp.icon.asImageBitmap(),
-                                    contentDescription = a.appLabel,
-                                    modifier = Modifier.size(30.dp),
-                                )
-                            } else {
-                                Text(
-                                    (a.appLabel.ifBlank { a.packageName }).firstOrNull()?.uppercase() ?: "?",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Muted,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(a.appLabel.ifBlank { a.packageName }, fontSize = 14.sp, color = Ink, maxLines = 1)
-                            Text(
-                                a.packageName,
-                                fontSize = 11.sp, color = Muted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = 2.dp),
-                            )
-                        }
-                        // 绑定的包内图标缩略图
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                Modifier
-                                    .size(30.dp)
-                                    .background(Bg, RoundedCornerShape(8.dp)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (boundBmp != null) {
-                                    Image(
-                                        bitmap = boundBmp.asImageBitmap(),
-                                        contentDescription = iconName,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.size(26.dp),
-                                    )
-                                }
-                            }
-                            Text(
-                                iconName,
-                                fontSize = 9.sp, color = Muted,
-                                maxLines = 1,
-                                modifier = Modifier.padding(top = 2.dp),
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            "解除",
-                            fontSize = 12.sp, color = Accent,
-                            modifier = Modifier.clickable { removing = a },
-                        )
-                    }
-                }
+    Box(Modifier.fillMaxSize()) {
+        // 内容层：作为顶部玻璃 Tab 的采样背景
+        Column(Modifier.fillMaxSize().layerBackdrop(subBackdrop).padding(horizontal = 20.dp)) {
+            Box(Modifier.fillMaxWidth().height(36.dp), contentAlignment = Alignment.CenterStart) {
+                Text("适配管理", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
             }
 
-            // 手动添加适配：未安装应用也能绑定（自定义包名）
-            item {
-                Row(
+            // 两个明确操作：适配本机应用 / 自定义适配
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                Box(
                     Modifier
-                        .fillMaxWidth()
-                        .background(Accent.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
-                        .border(1.dp, Accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                        .clickable { showCustomDialog = true }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(AccentSoft, RoundedCornerShape(14.dp))
+                        .border(1.dp, Accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .clickable {
+                            viewModel.ensureAppsLoaded()
+                            pickerOpen = true
+                        },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        Icons.Outlined.Add,
-                        contentDescription = null,
-                        tint = Accent,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text("手动添加适配", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
-                        Text(
-                            "为未安装的应用自定义包名绑定图标",
-                            fontSize = 11.sp, color = Muted,
-                            modifier = Modifier.padding(top = 2.dp),
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Apps, contentDescription = null, tint = Accent, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("适配本机应用", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Accent)
+                    }
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(Surface, RoundedCornerShape(14.dp))
+                        .border(1.dp, Line, RoundedCornerShape(14.dp))
+                        .clickable { showCustomDialog = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Edit, contentDescription = null, tint = Ink, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("自定义适配", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Ink)
                     }
                 }
             }
 
-            // 可绑定的应用列表
-            item {
-                Text(
-                    "点击应用，为其选择包内图标",
-                    fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink,
-                    modifier = Modifier.padding(top = 10.dp),
+            Spacer(Modifier.height(64.dp)) // 12dp 间距 + 52dp 悬浮玻璃 Tab
+
+            when (subTab) {
+                0 -> AdaptedList(
+                    pack = pack,
+                    apps = apps,
+                    viewModel = viewModel,
+                    onRebind = { a ->
+                        val matched = apps.firstOrNull { it.packageName == a.packageName && it.activity == a.activity }
+                        if (matched != null) {
+                            pickingIconFor = matched
+                        } else {
+                            customTarget = CustomTarget(a.packageName, a.activity, a.appLabel)
+                        }
+                    },
+                    onRemove = { removing = it },
+                )
+                else -> PendingList(
+                    pending = pending,
+                    onClick = { pickingIconFor = it },
+                    onPickApps = { pickerOpen = true },
                 )
             }
-            if (apps.isEmpty()) {
-                item { EmptyHint("正在加载应用列表…", "或当前系统未返回可启动应用") }
-            } else if (filteredApps.isEmpty() && query.isNotBlank()) {
-                item { EmptyHint("没有匹配的应用", "换个关键词试试，搜索支持应用名和包名") }
-            }
-            items(filteredApps, key = { "${it.packageName}/${it.activity}" }) { app ->
-                val bound = pack.adaptations.firstOrNull {
-                    it.packageName == app.packageName && it.activity == app.activity
-                }
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .background(Surface, RoundedCornerShape(14.dp))
-                        .clickable { pickingIconFor = app }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // 应用真实图标（加载失败用首字母占位）
-                    Box(
-                        Modifier
-                            .size(40.dp)
-                            .background(Bg, RoundedCornerShape(10.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (app.icon != null) {
-                            Image(
-                                bitmap = app.icon.asImageBitmap(),
-                                contentDescription = app.label,
-                                modifier = Modifier.size(30.dp),
-                            )
-                        } else {
-                            Text(
-                                app.label.firstOrNull()?.uppercase() ?: "?",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Muted,
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(app.label, fontSize = 14.sp, color = Ink)
-                        Text(app.packageName, fontSize = 11.sp, color = Muted, maxLines = 1)
-                    }
-                    // 绑定状态胶囊
-                    Box(
-                        Modifier
-                            .background(
-                                if (bound != null) Accent.copy(alpha = 0.12f) else Line,
-                                RoundedCornerShape(100),
-                            )
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            bound?.let { "已绑定" } ?: "绑定",
-                            fontSize = 11.sp,
-                            color = if (bound != null) Accent else Muted,
-                        )
-                    }
-                }
-            }
         }
+
+        // 与底栏同款透明玻璃二级 Tab 悬浮在内容层之上（弹簧指示器 + 缩放 Q 弹动画）
+        LiquidGlassSubTabBar(
+            tabs = subTabs,
+            selected = subTab,
+            onSelect = { subTab = it },
+            backdrop = subBackdrop,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 96.dp),
+        )
     }
 
-    // 为已安装应用挑图标的对话框
+    // 本机应用多选弹窗：可搜索、可全选 → 加入待适配
+    if (pickerOpen) {
+        AppPickerDialog(
+            apps = candidates,
+            onAdd = { selected ->
+                viewModel.addPendingApps(selected)
+                pickerOpen = false
+                subTab = 1
+                toast(context, "已加入 ${selected.size} 个待适配应用")
+            },
+            onDismiss = { pickerOpen = false },
+        )
+    }
+
+    // 为待适配 / 已适配应用挑图标的对话框
     pickingIconFor?.let { app ->
         PickIconDialog(
             title = "为「${app.label}」选择图标",
@@ -687,6 +701,299 @@ private fun AdaptTab(pack: Pack, viewModel: MainViewModel) {
             },
         )
     }
+}
+
+/** 已适配列表：应用名 + 包名 + 绑定图标，点击行可改绑图标，右侧可解除。 */
+@Composable
+private fun AdaptedList(
+    pack: Pack,
+    apps: List<AppInfo>,
+    viewModel: MainViewModel,
+    onRebind: (Adaptation) -> Unit,
+    onRemove: (Adaptation) -> Unit,
+) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+        if (pack.adaptations.isEmpty()) {
+            item { EmptyHint("还没有已适配的应用", "点击「适配本机应用」勾选应用加入待适配后再选图标") }
+        }
+        items(pack.adaptations, key = { "${it.iconId}-${it.packageName}-${it.activity}" }) { a ->
+            val iconName = pack.icons.firstOrNull { it.id == a.iconId }?.name ?: a.iconId
+            val boundApp = apps.firstOrNull { it.packageName == a.packageName }
+            val boundIconFile = viewModel.iconFile(pack.id, a.iconId)
+            val boundBmp = remember(a.iconId) { decodeIconPng(boundIconFile, 64) }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Surface, RoundedCornerShape(14.dp))
+                    .clickable { onRebind(a) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(40.dp).background(Bg, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (boundApp?.icon != null) {
+                        Image(
+                            bitmap = boundApp.icon.asImageBitmap(),
+                            contentDescription = a.appLabel,
+                            modifier = Modifier.size(30.dp),
+                        )
+                    } else {
+                        Text(
+                            (a.appLabel.ifBlank { a.packageName }).firstOrNull()?.uppercase() ?: "?",
+                            fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Muted,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(a.appLabel.ifBlank { a.packageName }, fontSize = 14.sp, color = Ink, maxLines = 1)
+                    Text(
+                        a.packageName,
+                        fontSize = 11.sp, color = Muted, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                    Text(
+                        "图标：${iconName} ›",
+                        fontSize = 11.sp, color = Accent, maxLines = 1,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                Box(
+                    Modifier.size(36.dp).background(Bg, RoundedCornerShape(9.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (boundBmp != null) {
+                        Image(
+                            bitmap = boundBmp.asImageBitmap(),
+                            contentDescription = iconName,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(30.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "解除",
+                    fontSize = 12.sp, color = Muted,
+                    modifier = Modifier.clickable { onRemove(a) },
+                )
+            }
+        }
+    }
+}
+
+/** 待适配列表：点击条目即可为其选择包内图标，完成后移入「已适配」。 */
+@Composable
+private fun PendingList(
+    pending: List<AppInfo>,
+    onClick: (AppInfo) -> Unit,
+    onPickApps: () -> Unit,
+) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+        if (pending.isEmpty()) {
+            item {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(top = 32.dp)) {
+                    Text("待适配列表为空", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    Text("点击「适配本机应用」勾选要适配的应用", fontSize = 13.sp, color = Muted, modifier = Modifier.padding(top = 6.dp))
+                    TextButton(onClick = onPickApps, modifier = Modifier.padding(top = 8.dp)) {
+                        Text("适配本机应用", color = Accent, fontSize = 14.sp)
+                    }
+                }
+            }
+        }
+        items(pending, key = ::appKey) { app ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Surface, RoundedCornerShape(14.dp))
+                    .clickable { onClick(app) }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(40.dp).background(Bg, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (app.icon != null) {
+                        Image(
+                            bitmap = app.icon.asImageBitmap(),
+                            contentDescription = app.label,
+                            modifier = Modifier.size(30.dp),
+                        )
+                    } else {
+                        Text(
+                            app.label.firstOrNull()?.uppercase() ?: "?",
+                            fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Muted,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(app.label, fontSize = 14.sp, color = Ink, maxLines = 1)
+                    Text(
+                        app.packageName,
+                        fontSize = 11.sp, color = Muted, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                Text("选图标 ›", fontSize = 12.sp, color = Accent)
+            }
+        }
+    }
+}
+
+/** 应用多选弹窗：可搜索、可全选，勾选后一次性加入「待适配」。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AppPickerDialog(
+    apps: List<AppInfo>,
+    onAdd: (List<AppInfo>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var selected by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
+    val filtered = apps.filter { app ->
+        query.isBlank() ||
+            app.label.contains(query, ignoreCase = true) ||
+            app.packageName.contains(query, ignoreCase = true)
+    }
+    val selectedApps = apps.filter { appKey(it) in selected }
+    val allFilteredSelected = filtered.isNotEmpty() && filtered.all { appKey(it) in selected }
+
+    // 打开即展开到内容高度；外层限制约 86% 屏高（既够高又不至于全屏），列表自适应剩余空间
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Surface,
+    ) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+        ) {
+            val sheetHeight = maxHeight * 0.86f
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .height(sheetHeight),
+            ) {
+                // 顶部操作行：标题 + 取消；「加入待适配」也放顶部，列表很长时按钮始终可见
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "适配本机应用",
+                        fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onDismiss) { Text("取消", color = Muted, fontSize = 13.sp) }
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("搜索应用名或包名", fontSize = 13.sp, color = Muted) },
+                        leadingIcon = {
+                            Icon(Icons.Outlined.Search, contentDescription = null, tint = Muted, modifier = Modifier.size(20.dp))
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        enabled = filtered.isNotEmpty(),
+                        onClick = {
+                            val keys = filtered.map(::appKey).toSet()
+                            selected = if (allFilteredSelected) selected - keys else selected + keys
+                        },
+                    ) { Text(if (allFilteredSelected) "取消全选" else "全选", color = Accent, fontSize = 13.sp) }
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "已勾选 ${selectedApps.size} 个 · 共 ${filtered.size} 个可选",
+                        fontSize = 12.sp, color = Muted, modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        enabled = selectedApps.isNotEmpty(),
+                        onClick = { onAdd(selectedApps) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    ) { Text("加入待适配 (${selectedApps.size})", fontSize = 13.sp) }
+                }
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(top = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                if (filtered.isEmpty()) {
+                    item {
+                        EmptyHint(
+                            if (apps.isEmpty()) "没有可添加的应用" else "没有匹配的应用",
+                            if (apps.isEmpty()) "应用均已加入待适配或已完成适配" else "换个关键词试试，支持应用名与包名",
+                        )
+                    }
+                }
+                items(filtered, key = ::appKey) { app ->
+                    val key = appKey(app)
+                    val checked = key in selected
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                selected = if (checked) selected - key else selected + key
+                            }
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(checked = checked, onCheckedChange = null)
+                        Box(
+                            Modifier.size(36.dp).background(Bg, RoundedCornerShape(9.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (app.icon != null) {
+                                Image(
+                                    bitmap = app.icon.asImageBitmap(),
+                                    contentDescription = app.label,
+                                    modifier = Modifier.size(28.dp),
+                                )
+                            } else {
+                                Text(
+                                    app.label.firstOrNull()?.uppercase() ?: "?",
+                                    fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Muted,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(app.label, fontSize = 14.sp, color = Ink, maxLines = 1)
+                            Text(
+                                app.packageName,
+                                fontSize = 11.sp, color = Muted, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 }
 
 /** 挑图标对话框：为安装应用 / 自定义包名应用选择包内图标（共用）。 */
@@ -856,13 +1163,6 @@ private fun AppearanceTab(pack: Pack, viewModel: MainViewModel) {
             })
         }
     }
-    val pickWallpaper = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri -> uri?.let {
-        viewModel.addWallpaper(it, onDone = { ok ->
-            toast(context, if (ok) "已添加壁纸" else "添加失败（最多 5 张，需要 PNG 格式）")
-        })
-    } }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 20.dp),
@@ -912,13 +1212,54 @@ private fun AppearanceTab(pack: Pack, viewModel: MainViewModel) {
         // ---- 启动图标 ----
         item {
             SectionTitle("启动图标", "导出 APK 的桌面图标")
-            ImageUploadTile(
-                "启动图标",
-                file = viewModel.launcherIconFile(pack.id),
-                onClick = {
-                    pickLauncher.launch(arrayOf("image/png"))
-                },
-            )
+            val launcherFile = viewModel.launcherIconFile(pack.id)
+            val launcherBmp = remember(launcherFile?.absolutePath) { launcherFile?.let { decodeIconPng(it, 192) } }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Surface, RoundedCornerShape(14.dp))
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // 72dp 大预览框：比遮罩小格直观
+                Box(
+                    Modifier
+                        .size(72.dp)
+                        .background(Bg, RoundedCornerShape(16.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (launcherBmp != null) {
+                        Image(
+                            bitmap = launcherBmp.asImageBitmap(),
+                            contentDescription = "启动图标",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(56.dp),
+                        )
+                    } else {
+                        Text("+", fontSize = 24.sp, color = Muted)
+                    }
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (launcherBmp != null) "已设置" else "未设置",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (launcherBmp != null) Success else Ink,
+                    )
+                    Text(
+                        "建议 512×512 以上 PNG，正方形无圆角",
+                        fontSize = 11.sp, color = Muted, modifier = Modifier.padding(top = 2.dp),
+                    )
+                    Button(
+                        onClick = { pickLauncher.launch(arrayOf("image/png")) },
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(top = 8.dp),
+                    ) { Text(if (launcherBmp != null) "更换图标" else "选择 PNG", fontSize = 13.sp) }
+                }
+            }
         }
 
         // ---- 遮罩三格 ----
@@ -943,49 +1284,7 @@ private fun AppearanceTab(pack: Pack, viewModel: MainViewModel) {
             }
         }
 
-        // ---- 壁纸 ----
-        item {
-            SectionTitle("壁纸（最多 5 张）", "导出到图标包的壁纸页")
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                (0 until pack.wallpaperCount).forEach { index ->
-                    val file = viewModel.wallpaperFile(pack.id, index)
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(72.dp)
-                            .background(Surface, RoundedCornerShape(12.dp))
-                            .clickable { viewModel.deleteWallpaper(index) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        val bmp = remember(file?.absolutePath, pack.wallpaperCount) {
-                            file?.let { decodeIconPng(it, 144) }
-                        }
-                        if (bmp != null) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = "壁纸 $index",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                    }
-                }
-                if (pack.wallpaperCount < 5) {
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(72.dp)
-                            .background(Surface.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                            .border(1.dp, Line, RoundedCornerShape(12.dp))
-                            .clickable { pickWallpaper.launch(arrayOf("image/png")) },
-                        contentAlignment = Alignment.Center,
-                    ) { Text("+", fontSize = 22.sp, color = Muted) }
-                }
-            }
-        }
-        item { Text("长按遮罩格清除；点击壁纸删除", fontSize = 11.sp, color = Muted) }
+        item { Text("长按遮罩格清除", fontSize = 11.sp, color = Muted) }
         item { Spacer(Modifier.height(20.dp)) }
     }
 }
@@ -1117,101 +1416,236 @@ private fun StepDots(currentStep: Int) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun ExportTab(pack: Pack, viewModel: MainViewModel) {
     val state by viewModel.export.collectAsStateWithLifecycle()
+    val exported by viewModel.exportedApks.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // 进入导出页/导出完成后刷新列表
+    LaunchedEffect(state) { viewModel.refreshExportedApks() }
+    var deletingApk by remember { mutableStateOf<java.io.File?>(null) }
+    // 刚导出的 APK：列表里高亮它，代替原「导出完成」大按钮
+    val doneApk = (state as? ExportState.Done)?.apk
 
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        InfoCard(
-            title = "导出信息",
-            lines = listOf(
-                "名称：${pack.name}",
-                "包名：${pack.effectiveApplicationId()}",
-                "版本：v${pack.versionName}（code ${pack.versionCode}）",
-                "图标：${pack.icons.size} 个 · 适配 ${pack.adaptations.size} 条",
-                "签名：首次导出自动生成 RSA-2048 身份并持久复用",
-            ),
-        )
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(20.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            InfoCard(
+                title = "导出信息",
+                lines = listOf(
+                    "名称：${pack.name}",
+                    "包名：${pack.effectiveApplicationId()}",
+                    "版本：v${pack.versionName}（code ${pack.versionCode}）",
+                    "图标：${pack.icons.size} 个 · 适配 ${pack.adaptations.size} 条",
+                    "签名：首次导出自动生成 RSA-2048 身份并持久复用",
+                ),
+            )
 
-        when (val s = state) {
-            is ExportState.Idle -> {
-                Button(
-                    onClick = { viewModel.startExport() },
-                    colors = ButtonDefaults.buttonColors(containerColor = Accent),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                ) { Text("导出已签名 APK", fontSize = 15.sp) }
+            when (val s = state) {
+                is ExportState.Idle -> {}
+                is ExportState.Running -> {
+                    StepDots(currentStep = s.step)
+                    Text(
+                        "第 ${s.step}/4 步：${s.label}",
+                        fontSize = 13.sp, color = Muted,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
+                }
+                is ExportState.Error -> {
+                    Text(
+                        "导出失败",
+                        fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Accent,
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                    Text(
+                        s.message,
+                        fontSize = 12.sp, color = Muted,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                is ExportState.Done -> {
+                    Text(
+                        "导出完成 ✓",
+                        fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Accent,
+                        modifier = Modifier.padding(top = 16.dp),
+                    )
+                    Text(
+                        s.apk.name,
+                        fontSize = 12.sp, color = Muted,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
             }
-            is ExportState.Running -> {
-                StepDots(currentStep = s.step)
-                Text(
-                    "第 ${s.step}/4 步：${s.label}",
-                    fontSize = 13.sp, color = Muted,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
+
+            // 已导出 APK 管理：文件名 + 大小/日期 + 分享/删除
+            Text(
+                "已导出（${exported.size}）",
+                fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink,
+                modifier = Modifier.padding(top = 24.dp, bottom = 4.dp),
+            )
+            if (exported.isEmpty()) {
+                Text("还没有导出过 APK；点右下角「导出 APK」生成", fontSize = 12.sp, color = Muted)
+            } else {
+                exported.forEach { apk ->
+                    ExportedApkRow(
+                        apk = apk,
+                        highlighted = apk == doneApk,
+                        onDelete = { deletingApk = apk },
+                    )
+                }
             }
-            is ExportState.Error -> {
-                Text(
-                    "导出失败",
-                    fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Accent,
-                    modifier = Modifier.padding(top = 16.dp),
-                )
-                Text(
-                    s.message,
-                    fontSize = 12.sp, color = Muted,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                OutlinedButton(
-                    onClick = { viewModel.resetExport() },
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                    shape = RoundedCornerShape(14.dp),
-                ) { Text("重试", color = Ink) }
-            }
-            is ExportState.Done -> {
-                Text(
-                    "导出完成 ✓",
-                    fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Accent,
-                    modifier = Modifier.padding(top = 16.dp),
-                )
-                Text(
-                    s.apk.name,
-                    fontSize = 12.sp, color = Muted,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                ShareApkButton(s.apk)
-                OutlinedButton(
-                    onClick = { viewModel.resetExport() },
-                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                    shape = RoundedCornerShape(14.dp),
-                ) { Text("再次导出", color = Ink) }
+        }
+
+        // 右下角导出圆形 FAB：随导出状态切换（进行中转圈禁用，失败重试）；
+        // 长按显示用途提示 + 按钮 Q 弹一下。
+        // 定位必须挂在外层 Box 上：TooltipBox 会把 modifier 用到自己的浮层布局，
+        // 直接挂它身上 align 会失效（FAB 掉到左上角）。
+        val running = state is ExportState.Running
+        val liquid by viewModel.useLiquidGlass.collectAsStateWithLifecycle()
+        val fabScale = remember { Animatable(1f) }
+        val fabScope = rememberCoroutineScope()
+        val fabPressInteraction = remember { MutableInteractionSource() }
+        Box(Modifier.align(Alignment.BottomEnd)) {
+            TooltipBox(
+                positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                tooltip = {
+                    PlainTooltip { Text("导出 APK：打包图标并签名生成图标包") }
+                },
+                state = rememberTooltipState(),
+            ) {
+                FloatingActionButton(
+                    onClick = {
+                        if (running) return@FloatingActionButton
+                        when (state) {
+                            is ExportState.Error -> {
+                                viewModel.resetExport()
+                                viewModel.startExport()
+                            }
+                            else -> viewModel.startExport()
+                        }
+                    },
+                    interactionSource = fabPressInteraction,
+                    shape = CircleShape,
+                    containerColor = Accent.copy(alpha = if (running) 0.5f else 1f),
+                    contentColor = androidx.compose.ui.graphics.Color.White,
+                    modifier = Modifier
+                        .padding(16.dp)
+                        .fabLiquidPress(liquid, fabPressInteraction)
+                        .graphicsLayer { scaleX = fabScale.value; scaleY = fabScale.value }
+                        .combinedClickable(
+                            interactionSource = null,
+                            indication = null,
+                            // 长按：提示弹出的同时按钮压扁回弹（Q 弹）
+                            onLongClick = {
+                                fabScope.launch {
+                                    fabScale.snapTo(0.85f)
+                                    fabScale.animateTo(
+                                        1f,
+                                        spring(
+                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            stiffness = Spring.StiffnessMedium,
+                                        ),
+                                    )
+                                }
+                            },
+                            onClick = {},
+                        ),
+                ) {
+                    if (running) {
+                        CircularProgressIndicator(
+                            color = androidx.compose.ui.graphics.Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    } else {
+                        Icon(Icons.Outlined.IosShare, contentDescription = "导出 APK")
+                    }
+                }
             }
         }
     }
+
+    // 删除已导出 APK 的确认框
+    deletingApk?.let { apk ->
+        AlertDialog(
+            onDismissRequest = { deletingApk = null },
+            title = { Text("删除 APK？", fontSize = 17.sp, color = Ink) },
+            text = { Text("「${apk.name}」将被删除；再次导出即可重新生成。", fontSize = 14.sp, color = Muted) },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteExportedApk(apk)
+                    deletingApk = null
+                }) { Text("删除", color = androidx.compose.ui.graphics.Color(0xFFB3261E)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingApk = null }) { Text("取消", color = Muted) }
+            },
+        )
+    }
 }
 
+/** 已导出 APK 行：名称 + 大小/日期 + 行内「分享」「安装」「删除」；刚导出的高亮。 */
 @Composable
-private fun ShareApkButton(apk: java.io.File) {
+private fun ExportedApkRow(apk: java.io.File, highlighted: Boolean, onDelete: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val launcher = rememberLauncherForActivityResult(
+    val shareLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { }
-    Button(
-        onClick = {
-            val uri = androidx.core.content.FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.exports",
-                apk,
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .background(
+                if (highlighted) Accent.copy(alpha = 0.10f)
+                else androidx.compose.ui.graphics.Color.Transparent,
+                RoundedCornerShape(12.dp),
             )
-            val send = Intent(Intent.ACTION_SEND)
-                .setType("application/vnd.android.package-archive")
-                .putExtra(Intent.EXTRA_STREAM, uri)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            launcher.launch(Intent.createChooser(send, "分享图标包 APK"))
-        },
-        colors = ButtonDefaults.buttonColors(containerColor = Accent),
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-    ) { Text("安装 / 分享 APK", fontSize = 15.sp) }
+            .padding(horizontal = 10.dp, vertical = 2.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    apk.name,
+                    fontSize = 13.sp, color = Ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // 大小与日期各占一行：挤一行会被三个操作按钮压到换行
+                Text(
+                    String.format(java.util.Locale.US, "%.1f MB", apk.length() / 1048576.0),
+                    fontSize = 11.sp, color = Muted,
+                )
+                Text(
+                    java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+                        .format(java.util.Date(apk.lastModified())),
+                    fontSize = 11.sp, color = Muted,
+                )
+            }
+            TextButton(onClick = {
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.exports",
+                    apk,
+                )
+                val send = Intent(Intent.ACTION_SEND)
+                    .setType("application/vnd.android.package-archive")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                shareLauncher.launch(Intent.createChooser(send, "分享图标包 APK"))
+            }) { Text("分享", color = Accent, fontSize = 13.sp) }
+            TextButton(onClick = { installApk(context, apk) }) {
+                Text("安装", color = Accent, fontSize = 13.sp)
+            }
+            TextButton(onClick = { onDelete() }) {
+                Icon(Icons.Outlined.Delete, contentDescription = "删除", tint = Accent, modifier = Modifier.size(16.dp))
+            }
+        }
+    }
 }
 
 // ============================== 公共小组件 ==================================

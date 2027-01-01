@@ -45,14 +45,7 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".WallpaperActivity" android:exported="false" />
         <activity android:name=".AboutActivity" android:exported="false" />
-
-        <!-- 供系统「设为壁纸」读取壁纸；authority 由引擎随包名一起改写 -->
-        <provider
-            android:name=".WallpaperFileProvider"
-            android:authorities="com.mmclamp.iconforge.template.wallpaper"
-            android:exported="true" />
 
         <!-- 声明为图标包资源提供者（部分启动器直接扫描） -->
         <meta-data android:name="com.novaline.launcher.theme" android:value="true" />

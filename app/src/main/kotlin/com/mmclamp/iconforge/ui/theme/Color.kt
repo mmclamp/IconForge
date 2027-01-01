@@ -56,6 +56,33 @@ val DarkPalette = ForgeColors(
 
 val LocalPalette = staticCompositionLocalOf { LightPalette }
 
+// ---- 强调色可选方案（设置页切换，Theme.kt 覆盖调色板） ----
+
+/** 默认强调色 key：珊瑚橙（品牌色，保留原 accentSoft 不透明浅底）。 */
+const val DefaultAccentKey = "coral"
+
+/** 单个可选强调色：key 持久化用，浅色/深色模式各给一版（深色下提高亮度）。 */
+@Immutable
+data class AccentOption(
+    val key: String,
+    val label: String,
+    val light: Color,
+    val dark: Color,
+)
+
+val AccentOptions = listOf(
+    AccentOption("coral", "珊瑚橙", Color(0xFFFF5C38), Color(0xFFFF6B4A)),
+    AccentOption("ocean", "海雾蓝", Color(0xFF2E7CF6), Color(0xFF5B9BFF)),
+    AccentOption("emerald", "翡翠绿", Color(0xFF0FA968), Color(0xFF3DCE8E)),
+    AccentOption("violet", "紫罗兰", Color(0xFF7C5CF0), Color(0xFF9D85FF)),
+    AccentOption("rose", "樱花粉", Color(0xFFE8467C), Color(0xFFFF6FA0)),
+    AccentOption("amber", "琥珀金", Color(0xFFE8930C), Color(0xFFFFB13D)),
+)
+
+/** 按 key 取强调色方案；未知 key（旧版本数据）回退默认珊瑚橙。 */
+fun accentOption(key: String): AccentOption =
+    AccentOptions.firstOrNull { it.key == key } ?: AccentOptions.first()
+
 // ---- 兼容旧代码的颜色入口（@Composable get 自动跟随深浅色） ----
 
 val Bg: Color @Composable get() = LocalPalette.current.bg

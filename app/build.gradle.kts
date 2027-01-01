@@ -26,6 +26,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // debug 与 release 共存，互不覆盖安装
+            applicationIdSuffix = ".debug"
+        }
         release {
             // R8 代码压缩 + 资源收缩：strip 掉 material-icons-extended 未用图标等，
             // APK 从 ~14MB 降到 ~6MB（release 混淆属常规发布配置）
@@ -80,6 +84,8 @@ dependencies {
     // 打包引擎签名依赖（官方 apksig）
     implementation(libs.apksig)
     testImplementation(libs.junit)
+    // 本地单测里用真实的 org.json（Android SDK 的 org.json 在 JVM 单测中是空壳会抛 not-mocked）
+    testImplementation("org.json:json:20231013")
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
 

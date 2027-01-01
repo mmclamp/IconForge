@@ -29,30 +29,43 @@ private fun lightScheme() = lightColorScheme(
     error = LightPalette.error,
 )
 
-private val darkScheme = darkColorScheme(
-    primary = DarkPalette.accent,
-    onPrimary = DarkPalette.ink,
-    secondary = DarkPalette.ink,
-    onSecondary = DarkPalette.bg,
-    background = DarkPalette.bg,
-    onBackground = DarkPalette.ink,
-    surface = DarkPalette.surface,
-    onSurface = DarkPalette.ink,
-    surfaceVariant = DarkPalette.accentSoft,
-    onSurfaceVariant = DarkPalette.muted,
-    outline = DarkPalette.line,
-    error = DarkPalette.error,
+@Composable
+private fun darkScheme() = darkColorScheme(
+    primary = Accent,
+    onPrimary = Ink,
+    secondary = Ink,
+    onSecondary = Bg,
+    background = Bg,
+    onBackground = Ink,
+    surface = Surface,
+    onSurface = Ink,
+    surfaceVariant = AccentSoft,
+    onSurfaceVariant = Muted,
+    outline = Line,
+    error = Error,
 )
 
+/**
+ * 强调色覆盖：默认珊瑚橙直接用原调色板；自定义强调色替换 accent，
+ * accentSoft 用同色 alpha 派生（浅底通铺，深浅色模式都成立）。
+ */
 @Composable
 fun IconForgeTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    accentKey: String = DefaultAccentKey,
     content: @Composable () -> Unit,
 ) {
-    val palette = if (darkTheme) DarkPalette else LightPalette
+    val base = if (darkTheme) DarkPalette else LightPalette
+    val option = accentOption(accentKey)
+    val chosen = if (darkTheme) option.dark else option.light
+    val palette = if (option.key == DefaultAccentKey) {
+        base
+    } else {
+        base.copy(accent = chosen, accentSoft = chosen.copy(alpha = 0.16f))
+    }
     CompositionLocalProvider(LocalPalette provides palette) {
         MaterialTheme(
-            colorScheme = if (darkTheme) darkScheme else lightScheme(),
+            colorScheme = if (darkTheme) darkScheme() else lightScheme(),
             content = content,
         )
     }
