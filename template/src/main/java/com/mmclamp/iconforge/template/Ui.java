@@ -40,7 +40,7 @@ final class Ui {
         });
     }
 
-    // ---- 明暗模式：默认跟随系统深浅色（平台惯例），右上角 🌛/☀️ 为手动覆盖并持久化 ----
+    // ---- 明暗模式：默认跟随系统深浅色（平台惯例），设置页可手动覆盖 ----
 
     /** 当前是否用暗色板：用户手动切换过（已持久化）则以其为准，否则跟随系统深浅色。 */
     static boolean night(Context c) {
@@ -49,16 +49,29 @@ final class Ui {
         return systemNight(c);
     }
 
+    /**
+     * 当前明暗模式："system"（跟随系统，无手动记录）/ "light" / "dark"。
+     * 设置页三选（跟随系统/浅色/深色）以此为准；[night] 是它的布尔视图。
+     */
+    static String nightMode(Context c) {
+        SharedPreferences sp = c.getSharedPreferences("template_ui", Context.MODE_PRIVATE);
+        if (!sp.contains("night")) return "system";
+        return sp.getBoolean("night", false) ? "dark" : "light";
+    }
+
     /** 系统当前是否处于深色模式。 */
     static boolean systemNight(Context c) {
         int mode = c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         return mode == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    /** 手动切换明暗（此后固定为所选模式，不再跟随系统）。 */
-    static void setNight(Context c, boolean v) {
-        c.getSharedPreferences("template_ui", Context.MODE_PRIVATE)
-                .edit().putBoolean("night", v).apply();
+    /** 手动切换明暗模式并持久化；传 "system" 清除覆盖、恢复跟随系统。 */
+    static void setNightMode(Context c, String mode) {
+        SharedPreferences.Editor ed =
+                c.getSharedPreferences("template_ui", Context.MODE_PRIVATE).edit();
+        if ("system".equals(mode)) ed.remove("night");
+        else ed.putBoolean("night", "dark".equals(mode));
+        ed.apply();
     }
 
     /**

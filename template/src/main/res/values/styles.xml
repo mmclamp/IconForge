@@ -4,4 +4,18 @@
 <resources>
     <style name="AppThemeLight" parent="@android:style/Theme.Material.Light.NoActionBar" />
     <style name="AppThemeDark" parent="@android:style/Theme.Material.NoActionBar" />
+
+    <!-- 申请适配底部弹窗：模拟 BottomSheet（material 库不可用）。
+         圆角容器、内容、按钮在 RequestSheet 里用框架 View 组装并按明暗着色，
+         这里只负责窗口形态：透明窗底 + 压暗遮罩 + 上滑入场/下滑出场 -->
+    <style name="SheetDialog" parent="@android:style/Theme.Panel">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowAnimationStyle">@style/SheetAnim</item>
+    </style>
+
+    <style name="SheetAnim">
+        <item name="android:windowEnterAnimation">@anim/sheet_enter</item>
+        <item name="android:windowExitAnimation">@anim/sheet_exit</item>
+    </style>
 </resources>

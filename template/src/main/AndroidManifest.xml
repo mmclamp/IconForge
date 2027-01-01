@@ -47,6 +47,8 @@
 
         <activity android:name=".AboutActivity" android:exported="false" />
 
+        <activity android:name=".SettingsActivity" android:exported="false" />
+
         <!-- 声明为图标包资源提供者（部分启动器直接扫描） -->
         <meta-data android:name="com.novaline.launcher.theme" android:value="true" />
         <meta-data android:name="org.adw.launcher.theme" android:value="true" />

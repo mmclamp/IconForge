@@ -22,7 +22,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * 两页共用的悬浮液态玻璃底部导航（图标 / 关于）。
+ * 三页共用的悬浮液态玻璃底部导航（图标 / 设置 / 关于）。
  * 与制作端 LiquidGlassBottomBar 同一套 UX：全圆角悬浮胶囊 + 第二块玻璃指示器 +
  * 阻尼弹簧/Q 弹缩放 + 触感反馈；模板零依赖纯框架 View，用半透明高光胶囊 +
  * OvershootInterpolator 实现等价观感与手感，不引入 miuix-blur。
@@ -34,10 +34,12 @@ final class NavBar {
     static View create(final Activity a, final int activeIndex) {
         final String[] labels = {
                 Ui.string(a, "main_title").isEmpty() ? "图标" : Ui.string(a, "main_title"),
+                "设置",
                 "关于",
         };
-        final int[] icons = {R.drawable.nav_ic_icons, R.drawable.nav_ic_about};
-        final Class<?>[] targets = {MainActivity.class, AboutActivity.class};
+        final int[] icons = {
+                R.drawable.nav_ic_icons, R.drawable.nav_ic_settings, R.drawable.nav_ic_about};
+        final Class<?>[] targets = {MainActivity.class, SettingsActivity.class, AboutActivity.class};
 
         // 外层：把系统导航栏 inset 作为底部留白，胶囊再向上浮 8dp
         FrameLayout outer = new FrameLayout(a);

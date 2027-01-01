@@ -93,6 +93,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1134,15 +1135,8 @@ private fun CustomTargetDialog(
 @Composable
 private fun AppearanceTab(pack: Pack, viewModel: MainViewModel) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    // 表单初值来自当前包；保存后 ViewModel 会 reload，输入框保持本地状态避免打断输入
-    var name by rememberSaveable(pack.id) { mutableStateOf(pack.name) }
-    var author by rememberSaveable(pack.id) { mutableStateOf(pack.author) }
-    var description by rememberSaveable(pack.id) { mutableStateOf(pack.description) }
-    var versionName by rememberSaveable(pack.id) { mutableStateOf(pack.versionName) }
-    var appId by rememberSaveable(pack.id) { mutableStateOf(pack.applicationId) }
-    var scale by rememberSaveable(pack.id) { mutableStateOf(pack.scaleFactor.toString()) }
-    var email by rememberSaveable(pack.id) { mutableStateOf(pack.requestEmail) }
-    var saved by remember { mutableStateOf(false) }
+    // 设置行交互：editing 记录正在编辑的字段键（null = 无弹窗），弹窗确定即写回当前包
+    var editing by remember(pack.id) { mutableStateOf<String?>(null) }
 
     val pickLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -1169,131 +1163,163 @@ private fun AppearanceTab(pack: Pack, viewModel: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item { Spacer(Modifier.height(4.dp)) }
+
+        // ---- 包信息 ----
         item {
-            Field("图标包名称", name) { name = it; saved = false }
+            AppearanceGroup("包信息") {
+                AppearanceRow("图标包名称", pack.name) { editing = "name" }
+                RowDivider()
+                AppearanceRow("作者", pack.author.ifBlank { "未设置" }) { editing = "author" }
+                RowDivider()
+                AppearanceRow("描述", pack.description.ifBlank { "未设置" }) { editing = "desc" }
+            }
         }
-        item { Field("作者", author) { author = it; saved = false } }
-        item { Field("描述", description) { description = it; saved = false } }
-        item { Field("版本名", versionName) { versionName = it; saved = false } }
+
+        // ---- 版本与包名（写进导出 APK 的 Manifest）----
         item {
-            Field(
-                "应用包名（留空自动生成：${pack.effectiveApplicationId()}）",
-                appId,
-            ) { appId = it; saved = false }
+            AppearanceGroup("版本与包名") {
+                AppearanceRow("版本名", pack.versionName) { editing = "version" }
+                RowDivider()
+                AppearanceRow("应用包名", pack.applicationId.ifBlank { "自动生成" }) { editing = "appid" }
+                RowDivider()
+                AppearanceRow("图标缩放", pack.scaleFactor.toString()) { editing = "scale" }
+            }
         }
-        item { Field("图标缩放比例（0.5 ~ 1.5）", scale) { scale = it; saved = false } }
-        item { Field("申请适配邮箱", email) { email = it; saved = false } }
+
+        // ---- 找到我：联系邮箱随包导出，展示在图标包「关于」页并接收适配申请 ----
         item {
-            Button(
-                onClick = {
-                    val s = scale.toFloatOrNull()?.coerceIn(0.5f, 1.5f) ?: pack.scaleFactor
-                    viewModel.updateCurrentPack { p ->
-                        p.name = name.trim().ifBlank { p.name }
-                        p.author = author.trim()
-                        p.description = description.trim()
-                        p.versionName = versionName.trim().ifBlank { "1.0" }
-                        p.applicationId = appId.trim()
-                        p.scaleFactor = s
-                        p.requestEmail = email.trim()
-                    }
-                    saved = true
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = Accent),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-            ) { Text("保存", fontSize = 15.sp) }
-        }
-        if (saved) {
-            item {
-                Text("已保存 ✓", fontSize = 13.sp, color = Accent, modifier = Modifier.padding(top = 4.dp))
+            AppearanceGroup("找到我", "邮箱会显示在图标包「关于」页，也是用户申请图标适配的收件地址") {
+                AppearanceRow("联系邮箱", pack.requestEmail.ifBlank { "未设置" }) { editing = "email" }
             }
         }
 
         // ---- 启动图标 ----
         item {
-            SectionTitle("启动图标", "导出 APK 的桌面图标")
-            val launcherFile = viewModel.launcherIconFile(pack.id)
-            val launcherBmp = remember(launcherFile?.absolutePath) { launcherFile?.let { decodeIconPng(it, 192) } }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Surface, RoundedCornerShape(14.dp))
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // 72dp 大预览框：比遮罩小格直观
-                Box(
-                    Modifier
-                        .size(72.dp)
-                        .background(Bg, RoundedCornerShape(16.dp)),
-                    contentAlignment = Alignment.Center,
+            AppearanceGroup("启动图标", "导出 APK 的桌面图标，建议 512×512 以上 PNG，正方形无圆角") {
+                val launcherFile = viewModel.launcherIconFile(pack.id)
+                val launcherBmp = remember(launcherFile?.absolutePath) { launcherFile?.let { decodeIconPng(it, 192) } }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (launcherBmp != null) {
-                        Image(
-                            bitmap = launcherBmp.asImageBitmap(),
-                            contentDescription = "启动图标",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(56.dp),
-                        )
-                    } else {
-                        Text("+", fontSize = 24.sp, color = Muted)
+                    // 72dp 大预览框：比遮罩小格直观
+                    Box(
+                        Modifier
+                            .size(72.dp)
+                            .background(Bg, RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (launcherBmp != null) {
+                            Image(
+                                bitmap = launcherBmp.asImageBitmap(),
+                                contentDescription = "启动图标",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(56.dp),
+                            )
+                        } else {
+                            Text("+", fontSize = 24.sp, color = Muted)
+                        }
                     }
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        if (launcherBmp != null) "已设置" else "未设置",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (launcherBmp != null) Success else Ink,
-                    )
-                    Text(
-                        "建议 512×512 以上 PNG，正方形无圆角",
-                        fontSize = 11.sp, color = Muted, modifier = Modifier.padding(top = 2.dp),
-                    )
-                    Button(
-                        onClick = { pickLauncher.launch(arrayOf("image/png")) },
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                        modifier = Modifier.padding(top = 8.dp),
-                    ) { Text(if (launcherBmp != null) "更换图标" else "选择 PNG", fontSize = 13.sp) }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (launcherBmp != null) "已设置" else "未设置",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (launcherBmp != null) Success else Ink,
+                        )
+                        Text(
+                            "正方形无圆角，由系统遮罩成圆角",
+                            fontSize = 11.sp, color = Muted, modifier = Modifier.padding(top = 2.dp),
+                        )
+                        Button(
+                            onClick = { pickLauncher.launch(arrayOf("image/png")) },
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(top = 8.dp),
+                        ) { Text(if (launcherBmp != null) "更换图标" else "选择 PNG", fontSize = 13.sp) }
+                    }
                 }
             }
         }
 
         // ---- 遮罩三格 ----
         item {
-            SectionTitle(
-                "遮罩（可选）",
-                "iconback 底图 / iconmask 形状 / iconupon 高光，叠加渲染图标",
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                listOf("iconback", "iconmask", "iconupon").forEach { kind ->
-                    ImageUploadTile(
-                        kind,
-                        file = viewModel.maskFile(pack.id, kind),
-                        onClick = {
-                            pendingMaskKind = kind
-                            pickMask.launch(arrayOf("image/png"))
-                        },
-                        onLongClick = { viewModel.clearMask(kind) },
-                        modifier = Modifier.weight(1f),
-                    )
+            AppearanceGroup("遮罩（可选）", "iconback 底图 / iconmask 形状 / iconupon 高光，叠加渲染图标") {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    listOf("iconback", "iconmask", "iconupon").forEach { kind ->
+                        ImageUploadTile(
+                            kind,
+                            file = viewModel.maskFile(pack.id, kind),
+                            onClick = {
+                                pendingMaskKind = kind
+                                pickMask.launch(arrayOf("image/png"))
+                            },
+                            onLongClick = { viewModel.clearMask(kind) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
+                Text("长按遮罩格清除", fontSize = 11.sp, color = Muted, modifier = Modifier.padding(top = 8.dp))
             }
         }
 
-        item { Text("长按遮罩格清除", fontSize = 11.sp, color = Muted) }
         item { Spacer(Modifier.height(20.dp)) }
+    }
+
+    // 编辑弹窗：确定即写回当前图标包（设置行交互，没有整页保存按钮）
+    editing?.let { key ->
+        val (dlgTitle, initial, hint) = when (key) {
+            "name" -> Triple("图标包名称", pack.name, null)
+            "author" -> Triple("作者", pack.author, null)
+            "desc" -> Triple("描述", pack.description, null)
+            "version" -> Triple("版本名", pack.versionName, null)
+            "appid" -> Triple("应用包名", pack.applicationId, "留空自动生成：${pack.effectiveApplicationId()}")
+            "scale" -> Triple("图标缩放比例", pack.scaleFactor.toString(), "0.5 ~ 1.5，超出自动收敛")
+            else -> Triple("联系邮箱", pack.requestEmail, null)
+        }
+        AppearanceEditDialog(
+            title = dlgTitle,
+            initial = initial,
+            hint = hint,
+            onConfirm = { v ->
+                viewModel.updateCurrentPack { p ->
+                    when (key) {
+                        "name" -> p.name = v.trim().ifBlank { p.name }
+                        "author" -> p.author = v.trim()
+                        "desc" -> p.description = v.trim()
+                        "version" -> p.versionName = v.trim().ifBlank { "1.0" }
+                        "appid" -> p.applicationId = v.trim()
+                        "scale" -> p.scaleFactor =
+                            v.toFloatOrNull()?.coerceIn(0.5f, 1.5f) ?: p.scaleFactor
+                        else -> p.requestEmail = v.trim()
+                    }
+                }
+                editing = null
+            },
+            onDismiss = { editing = null },
+        )
     }
 }
 
+/**
+ * 外观分组卡：小节标签 + 可选提示 + 无描边圆角卡（与设置页同款 M3 分组样式），
+ * 卡内容整体 16dp 内边距。
+ */
 @Composable
-private fun SectionTitle(title: String, hint: String) {
-    Column(Modifier.padding(top = 12.dp)) {
-        Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
-        Text(hint, fontSize = 11.sp, color = Muted, modifier = Modifier.padding(top = 2.dp))
+private fun AppearanceGroup(label: String, hint: String? = null, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(label, fontSize = 13.sp, color = Muted, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+        if (hint != null) {
+            Text(hint, fontSize = 11.sp, color = Muted, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+        }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(Surface, RoundedCornerShape(20.dp))
+                .padding(16.dp),
+        ) { content() }
     }
 }
 
@@ -1330,18 +1356,74 @@ private fun ImageUploadTile(
     }
 }
 
+/** 外观设置行：紧凑单行（标题 + 当前值），点击弹窗编辑。 */
 @Composable
-private fun Field(label: String, value: String, onValue: (String) -> Unit) {
-    Column {
-        Text(label, fontSize = 12.sp, color = Muted, modifier = Modifier.padding(bottom = 4.dp))
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValue,
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
+private fun AppearanceRow(title: String, value: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, fontSize = 14.sp, color = Ink)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            value,
+            fontSize = 12.sp,
+            color = Muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
         )
     }
+}
+
+/** 外观行分隔线：左内缩到文字起始位置。 */
+@Composable
+private fun RowDivider() {
+    HorizontalDivider(
+        Modifier.padding(start = 16.dp),
+        thickness = 1.dp,
+        color = Line.copy(alpha = 0.55f),
+    )
+}
+
+/** 外观编辑弹窗：单字段输入，确定即写回（onConfirm）。 */
+@Composable
+private fun AppearanceEditDialog(
+    title: String,
+    initial: String,
+    hint: String?,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Ink) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                supportingText = if (hint != null) {
+                    { Text(hint, fontSize = 11.sp, color = Muted) }
+                } else null,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(text) }) { Text("确定", color = Accent) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消", color = Muted) }
+        },
+        shape = RoundedCornerShape(20.dp),
+        containerColor = Surface,
+    )
 }
 
 // ============================== 导出 Tab ====================================

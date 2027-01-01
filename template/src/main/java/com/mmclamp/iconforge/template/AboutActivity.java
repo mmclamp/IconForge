@@ -4,21 +4,13 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.content.res.ColorStateList;
-import android.graphics.drawable.ColorDrawable;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
-import android.text.SpannableString;
-import android.text.Spanned;
-import android.text.style.ForegroundColorSpan;
-import android.view.LayoutInflater;
-import android.view.View;
 import android.view.ViewGroup;
-import android.widget.BaseAdapter;
-import android.widget.Button;
-import android.widget.CheckedTextView;
 import android.widget.LinearLayout;
-import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -34,13 +26,13 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * T3 关于与申请：包信息卡 + 未适配应用勾选列表 + 邮件申请。
- * 只列出有桌面入口且尚未出现在 assets/appfilter.xml 中的应用；
+ * T3 关于：包信息卡（含「找到我」联系邮箱入口）+ 申请适配入口。
+ * 申请流程：点入口弹底部勾选弹窗（RequestSheet），确认后经邮件发起申请；
+ * 包作者未留邮箱时点击入口直接提示，不进弹窗。
+ * 未适配应用判定：有桌面入口且不在 assets/appfilter.xml 中；
  * 扫描应用依赖 QUERY_ALL_PACKAGES（Manifest 已声明并说明理由）。
  */
 public class AboutActivity extends Activity {
-
-    private ListView list;
 
     /** 本项目主页：关于页按开源惯例展示源码仓库入口。 */
     private static final String PROJECT_URL = "https://github.com/mmclamp/IconForge";
@@ -51,12 +43,11 @@ public class AboutActivity extends Activity {
         Ui.applyWindowTheme(this);
         int pad = Ui.dp(this, 20);
 
-        // ── 可滚动内容 ──
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(pad, Ui.dp(this, 16), pad, pad);
 
-        // 包信息卡
+        // ── 包信息卡 ──
         LinearLayout info = card();
         addInfoLine(info, Ui.string(this, "app_name"));
         addInfoLine(info, Ui.string(this, "author") + " · v" + Ui.string(this, "version"));
@@ -84,71 +75,50 @@ public class AboutActivity extends Activity {
             }
         });
         info.addView(home);
+
+        // 找到我：包作者在制作端填的联系邮箱，留了才显示，点击直接唤起邮件应用
+        String email = Ui.string(this, "request_email").trim();
+        if (!email.isEmpty()) {
+            TextView find = new TextView(this);
+            find.setText("找到我 · " + email);
+            find.setTextSize(12);
+            find.setTextColor(Ui.accent());
+            find.setPadding(0, Ui.dp(this, 4), 0, 0);
+            find.setOnClickListener(v -> openMailer(email));
+            info.addView(find);
+        }
         root.addView(info);
 
-        // 申请区标题
-        TextView t = new TextView(this);
-        t.setText("申请适配");
-        t.setTextSize(20);
-        t.setTypeface(null, android.graphics.Typeface.BOLD);
-        t.setTextColor(Ui.ink(this));
-        t.setPadding(0, Ui.dp(this, 24), 0, Ui.dp(this, 8));
-        root.addView(t);
-
-        // 未适配应用列表（ListView 自带复用与勾选状态保存，无条数上限）
-        final List<String[]> apps = findUnadaptedApps();
-        TextView hint = new TextView(this);
-        hint.setText(apps.isEmpty() ? "所有应用均已适配" : "勾选需要的应用后发送申请（共 " + apps.size() + " 个）");
-        hint.setTextSize(13);
-        hint.setTextColor(Ui.muted(this));
-        hint.setPadding(0, 0, 0, Ui.dp(this, 8));
-        root.addView(hint);
-
-        list = new ListView(this);
-        list.setItemsCanFocus(false);
-        list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);
-        list.setDivider(new ColorDrawable(Ui.line(this)));
-        list.setDividerHeight(Ui.dp(this, 1));
-        list.setAdapter(new BaseAdapter() {
-            @Override public int getCount() { return apps.size(); }
-            @Override public String[] getItem(int i) { return apps.get(i); }
-            @Override public long getItemId(int i) { return i; }
-            @Override public boolean hasStableIds() { return true; }
-            @Override public View getView(int i, View convertView, ViewGroup parent) {
-                CheckedTextView v = convertView == null
-                        ? (CheckedTextView) LayoutInflater.from(AboutActivity.this)
-                                .inflate(R.layout.request_item, parent, false)
-                        : (CheckedTextView) convertView;
-                String[] a = apps.get(i);
-                String text = a[0] + "\n" + a[1];
-                // 应用名用主文字色、包名行弱化为次要色；勾选框统一强调色（明暗两态都可读）
-                SpannableString ss = new SpannableString(text);
-                ss.setSpan(new ForegroundColorSpan(Ui.ink(AboutActivity.this)),
-                        0, a[0].length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                ss.setSpan(new ForegroundColorSpan(Ui.muted(AboutActivity.this)),
-                        a[0].length(), text.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                v.setText(ss);
-                v.setCheckMarkTintList(ColorStateList.valueOf(Ui.accent()));
-                return v;
-            }
-        });
-        // 高度取「最多 6 行」：列表内部自身滚动，避免把页面撑得过长
-        root.addView(list, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52 * 6)));
-
-        // 发送申请
-        Button btn = new Button(this);
-        btn.setText("发送申请");
-        btn.setTextColor(0xFFFFFFFF);
-        btn.setAllCaps(false);
-        btn.setBackground(makeRoundRect(Ui.accent(), 16));
-        btn.setOnClickListener(v -> sendRequest());
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+        // ── 申请适配入口卡：不直接铺应用列表，点进弹窗勾选 ──
+        LinearLayout req = card();
+        req.setOnClickListener(v -> openRequestSheet());
+        TextView rt = new TextView(this);
+        rt.setText("申请适配");
+        rt.setTextSize(16);
+        rt.setTypeface(null, Typeface.BOLD);
+        rt.setTextColor(Ui.ink(this));
+        req.addView(rt);
+        List<String[]> apps = findUnadaptedApps();
+        TextView rh = new TextView(this);
+        rh.setText(apps.isEmpty()
+                ? "所有应用均已适配"
+                : "还有 " + apps.size() + " 个应用未适配，点击勾选并发起申请");
+        rh.setTextSize(13);
+        rh.setTextColor(Ui.muted(this));
+        rh.setPadding(0, Ui.dp(this, 2), 0, 0);
+        req.addView(rh);
+        TextView go = new TextView(this);
+        go.setText("选择应用 ›");
+        go.setTextSize(14);
+        go.setTextColor(Ui.accent());
+        go.setPadding(0, Ui.dp(this, 10), 0, 0);
+        req.addView(go);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bp.topMargin = Ui.dp(this, 20);
-        root.addView(btn, bp);
+        rp.topMargin = Ui.dp(this, 12);
+        root.addView(req, rp);
 
-        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
 
         // ── 外层：内容 + 底部导航 ──
@@ -157,10 +127,55 @@ public class AboutActivity extends Activity {
         outer.setBackgroundColor(Ui.bg(this));
         outer.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        outer.addView(NavBar.create(this, 1));
+        outer.addView(NavBar.create(this, 2));
         Ui.applySystemBarsPadding(outer);
         setContentView(outer);
         Ui.applySystemBarAppearance(this);
+    }
+
+    /** 进入申请弹窗前先校验：无联系邮箱直接提示（不进弹窗）；全部已适配也直接提示。 */
+    private void openRequestSheet() {
+        String email = Ui.string(this, "request_email").trim();
+        if (email.isEmpty()) {
+            toast("该图标包未提供联系邮箱，无法申请适配");
+            return;
+        }
+        List<String[]> apps = findUnadaptedApps();
+        if (apps.isEmpty()) {
+            toast("所有应用均已适配");
+            return;
+        }
+        RequestSheet.show(this, apps, selected -> {
+            if (selected.isEmpty()) toast("请先勾选要申请的应用");
+            else sendRequest(email, selected);
+        });
+    }
+
+    private void sendRequest(String email, List<String[]> selected) {
+        StringBuilder body = new StringBuilder();
+        body.append("包名：").append(Ui.string(this, "app_name")).append('\n');
+        body.append("版本：").append(Ui.string(this, "version")).append('\n');
+        body.append("申请适配以下应用：\n");
+        for (String[] a : selected) body.append("- ").append(a[1]).append('\n');
+        Intent i = new Intent(Intent.ACTION_SENDTO);
+        i.setData(Uri.parse("mailto:" + email));
+        i.putExtra(Intent.EXTRA_SUBJECT, "[" + Ui.string(this, "app_name") + "] 图标适配申请");
+        i.putExtra(Intent.EXTRA_TEXT, body.toString());
+        try {
+            startActivity(Intent.createChooser(i, "发送申请"));
+        } catch (Exception e) {
+            toast("没有可用的邮件应用");
+        }
+    }
+
+    private void openMailer(String email) {
+        Intent i = new Intent(Intent.ACTION_SENDTO);
+        i.setData(Uri.parse("mailto:" + email));
+        try {
+            startActivity(Intent.createChooser(i, "发送邮件"));
+        } catch (Exception e) {
+            toast("没有可用的邮件应用");
+        }
     }
 
     private android.graphics.drawable.GradientDrawable makeRoundRect(int color, int radiusDp) {
@@ -212,36 +227,6 @@ public class AboutActivity extends Activity {
             android.util.Log.w("IconForgeTemplate", "读取 assets/appfilter.xml 失败", e);
         }
         return out;
-    }
-
-    private void sendRequest() {
-        List<String> selected = new ArrayList<>();
-        for (long id : list.getCheckedItemIds()) {
-            selected.add(((String[]) list.getItemAtPosition((int) id))[1]);
-        }
-        if (selected.isEmpty()) {
-            toast("请先勾选要申请的应用");
-            return;
-        }
-        String email = Ui.string(this, "request_email").trim();
-        if (email.isEmpty()) {
-            toast("该图标包未提供申请邮箱");
-            return;
-        }
-        StringBuilder body = new StringBuilder();
-        body.append("包名：").append(Ui.string(this, "app_name")).append('\n');
-        body.append("版本：").append(Ui.string(this, "version")).append('\n');
-        body.append("申请适配以下应用：\n");
-        for (String pkg : selected) body.append("- ").append(pkg).append('\n');
-        Intent i = new Intent(Intent.ACTION_SENDTO);
-        i.setData(Uri.parse("mailto:" + email));
-        i.putExtra(Intent.EXTRA_SUBJECT, "[" + Ui.string(this, "app_name") + "] 图标适配申请");
-        i.putExtra(Intent.EXTRA_TEXT, body.toString());
-        try {
-            startActivity(Intent.createChooser(i, "发送申请"));
-        } catch (Exception e) {
-            toast("没有可用的邮件应用");
-        }
     }
 
     private LinearLayout card() {

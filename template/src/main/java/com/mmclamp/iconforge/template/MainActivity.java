@@ -49,30 +49,14 @@ public class MainActivity extends Activity {
 
         int pad = Ui.dp(this, 16);
 
-        // 顶部标题行：包名 + 右上角明暗切换（明暗默认跟随系统，🌛/☀️ 为手动覆盖，切换后固定）
-        LinearLayout head = new LinearLayout(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(pad, Ui.dp(this, 14), pad, Ui.dp(this, 2));
-        root.addView(head);
-
+        // 顶部标题行：包名（明暗切换入口在「设置」页，默认跟随系统）
         TextView title = new TextView(this);
         title.setText(Ui.string(this, "app_name"));
         title.setTextSize(24);
         title.setTypeface(null, Typeface.BOLD);
         title.setTextColor(Ui.ink(this));
-        head.addView(title, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        TextView modeBtn = new TextView(this);
-        modeBtn.setText(Ui.night(this) ? "☀️" : "🌛");
-        modeBtn.setTextSize(20);
-        modeBtn.setContentDescription(Ui.night(this) ? "切换为亮色模式" : "切换为暗色模式");
-        modeBtn.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), 0, Ui.dp(this, 4));
-        modeBtn.setOnClickListener(v -> {
-            Ui.setNight(this, !Ui.night(this));
-            recreate(); // 重建以套用整套明暗色板
-        });
-        head.addView(modeBtn);
+        title.setPadding(pad, Ui.dp(this, 14), pad, Ui.dp(this, 2));
+        root.addView(title);
 
         Map<String, List<AppRef>> appMap = readAppRefs();
         entries.addAll(readDrawableEntries(appMap));
@@ -128,7 +112,7 @@ public class MainActivity extends Activity {
         root.addView(grid, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // 底部导航（图标/关于）
+        // 底部导航（图标/设置/关于）
         root.addView(NavBar.create(this, 0));
         setContentView(root);
         Ui.applySystemBarAppearance(this);
