@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 系统暗色模式下冷启动用深色父主题，消除启动屏白闪（与 values/themes.xml 同名覆盖）。 -->
+<resources>
+    <style name="Theme.IconForge" parent="android:Theme.Material.NoActionBar" />
+</resources>

@@ -1,6 +1,7 @@
 package com.mmclamp.iconforge.ui
 
 import android.app.Application
+import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -90,6 +91,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setThemeMode(mode: ThemeMode) {
         _themeMode.value = mode
         AppSettings.setThemeMode(getApplication(), mode)
+        syncSystemNightMode(mode)
+    }
+
+    /**
+     * 把应用内主题同步给系统的按应用夜间模式（API 31+）。冷启动的启动屏和
+     * 首帧前的窗口底色由系统在进程起来之前绘制，只认系统侧配置——不同步的话
+     * 应用内覆盖在启动瞬间不生效（系统深色 + 应用浅色 → 黑启动屏亮内容）。
+     * MODE_NIGHT_AUTO 是「未覆盖」态，跟随系统；系统会持久化，直到再次修改。
+     */
+    private fun syncSystemNightMode(mode: ThemeMode) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val um = getApplication<Application>().getSystemService(UiModeManager::class.java) ?: return
+        val night = when (mode) {
+            ThemeMode.SYSTEM -> UiModeManager.MODE_NIGHT_AUTO
+            ThemeMode.LIGHT -> UiModeManager.MODE_NIGHT_NO
+            ThemeMode.DARK -> UiModeManager.MODE_NIGHT_YES
+        }
+        um.setApplicationNightMode(night)
     }
 
     /** 切换强调色并持久化（设置页调用）。 */

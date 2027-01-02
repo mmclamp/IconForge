@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 冷启动窗口与系统启动屏的底色跟随系统明暗：values-night 下同名深色父主题覆盖。
+     Compose 首帧后 UI 配色由应用自身接管，本主题只影响启动瞬间。 -->
+<resources>
+    <style name="Theme.IconForge" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>
