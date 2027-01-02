@@ -476,7 +476,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val label = appLabel.trim().ifBlank { pkg }
         updateCurrentPack { p ->
             p.adaptations.removeAll { it.packageName == pkg && it.activity == act }
+            // 经「待适配项点击 → 编辑信息 → 选图标」完成的绑定同步移出待适配清单
+            p.pendingApps.removeAll { it.packageName == pkg && it.activity == act }
             p.adaptations.add(Adaptation(iconId = iconId, packageName = pkg, activity = act, appLabel = label))
+        }
+    }
+
+    /** 更新一条适配的信息（应用名/包名/启动 Activity，图标不变）；Activity 归一化与 bindCustom 同规则。 */
+    fun updateAdaptationInfo(
+        targetPackageName: String,
+        targetActivity: String,
+        packageName: String,
+        activity: String,
+        appLabel: String,
+    ) {
+        val pkg = packageName.trim()
+        if (pkg.isEmpty()) return
+        val rawAct = activity.trim()
+        val act = when {
+            rawAct.isEmpty() -> "$pkg.MainActivity"
+            rawAct.startsWith(".") -> pkg + rawAct
+            else -> rawAct
+        }
+        val label = appLabel.trim().ifBlank { pkg }
+        updateCurrentPack { p ->
+            val idx = p.adaptations.indexOfFirst { it.packageName == targetPackageName && it.activity == targetActivity }
+            if (idx >= 0) {
+                p.adaptations[idx] = p.adaptations[idx].copy(packageName = pkg, activity = act, appLabel = label)
+            }
         }
     }
 

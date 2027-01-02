@@ -6,14 +6,17 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -29,20 +33,27 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apps
@@ -70,6 +81,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TooltipBox
@@ -89,14 +101,21 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mmclamp.iconforge.data.Adaptation
 import com.mmclamp.iconforge.data.IconItem
@@ -109,6 +128,7 @@ import com.mmclamp.iconforge.ui.theme.Line
 import com.mmclamp.iconforge.ui.theme.Muted
 import com.mmclamp.iconforge.ui.theme.Success
 import com.mmclamp.iconforge.ui.theme.Surface
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -319,6 +339,7 @@ fun PackEditorScreen(
 
 // ============================== 图标 Tab ====================================
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun IconsTab(pack: Pack, viewModel: MainViewModel, onOpenAdaptations: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -353,61 +374,236 @@ private fun IconsTab(pack: Pack, viewModel: MainViewModel, onOpenAdaptations: ()
         if (pack.icons.isEmpty()) {
             EmptyHint("还没有图标", "点右下角「导入 PNG」从相册或文件多选图片")
         } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize().padding(top = 8.dp),
+            // 按图标名拼音分组；每行 4 个瓦片分行使字母组头真吸顶（LazyVerticalGrid 无 stickyHeader）
+            val groups = remember(pack.icons) { groupByLetter(pack.icons) { it.name } }
+            val groupRows = remember(groups) { groups.map { g -> g to g.items.chunked(4) } }
+            val listState = rememberLazyListState()
+            // 字母 → LazyColumn 条目下标（每组 = 1 个吸顶头 + N 行）
+            val headerIndex = remember(groupRows) {
+                buildMap {
+                    var idx = 0
+                    groupRows.forEach { (g, rows) -> put(g.letter, idx); idx += rows.size + 1 }
+                }
+            }
+            // 图标名 → 条目下标（搜索跳转用）
+            val nameIndex = remember(groupRows) {
+                buildMap {
+                    var idx = 0
+                    groupRows.forEach { (_, rows) ->
+                        idx += 1
+                        rows.forEach { row ->
+                            row.forEach { put(it.name, idx) }
+                            idx += 1
+                        }
+                    }
+                }
+            }
+            // 搜索：输入即预测图标名（下拉候选），回车/点候选跳转并高亮，未命中抖动
+            var query by remember { mutableStateOf("") }
+            var suppressed by remember { mutableStateOf<String?>(null) } // 跳转后收起候选，输入变化即重置
+            var highlight by remember { mutableStateOf<String?>(null) }
+            var shakeTick by remember { mutableIntStateOf(0) }
+            val shakeX = remember { Animatable(0f) }
+            val allNames = remember(pack.icons) { pack.icons.map { it.name } }
+            val iconsByName = remember(pack.icons) { pack.icons.associateBy { it.name } }
+            val matches = remember(query, allNames) {
+                val q = query.trim()
+                if (q.isEmpty()) {
+                    emptyList()
+                } else {
+                    allNames
+                        .filter { it.contains(q, ignoreCase = true) }
+                        .sortedWith(
+                            compareByDescending<String> { it.startsWith(q, ignoreCase = true) }
+                                .thenBy { it.length },
+                        )
+                        .take(5)
+                }
+            }
+            val focusManager = LocalFocusManager.current
+            fun jumpTo(name: String) {
+                val idx = nameIndex[name] ?: return
+                listState.requestScrollToItem(idx)
+                highlight = name
+                suppressed = query
+                focusManager.clearFocus()
+            }
+            fun commitSearch() {
+                val q = query.trim()
+                if (q.isEmpty()) return
+                // 命中规则：精确 > 前缀 > 包含
+                val hit = allNames.firstOrNull { it.equals(q, ignoreCase = true) }
+                    ?: allNames.firstOrNull { it.startsWith(q, ignoreCase = true) }
+                    ?: allNames.firstOrNull { it.contains(q, ignoreCase = true) }
+                if (hit == null) {
+                    highlight = null
+                    shakeTick++
+                } else {
+                    jumpTo(hit)
+                }
+            }
+            LaunchedEffect(shakeTick) {
+                if (shakeTick == 0) return@LaunchedEffect
+                listOf(-14f, 14f, -9f, 9f, -5f, 5f, 0f).forEach {
+                    shakeX.animateTo(it, tween(45, easing = LinearEasing))
+                }
+            }
+            LaunchedEffect(highlight) {
+                if (highlight != null) {
+                    delay(2200)
+                    highlight = null
+                }
+            }
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp)
+                    .offset { IntOffset(shakeX.value.roundToInt(), 0) },
             ) {
-                items(pack.icons, key = { it.id }) { icon ->
-                    val file = viewModel.iconFile(pack.id, icon.id)
-                    val bmp = remember(icon.id) { decodeIconPng(file, 128) }
-                    val adapted = pack.adaptations.any { it.iconId == icon.id }
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .background(Surface, RoundedCornerShape(16.dp))
-                            .clickable { actionFor = icon.id }
-                            .padding(vertical = 8.dp),
-                    ) {
-                        Box(Modifier.size(56.dp)) {
-                            Box(
-                                Modifier.size(56.dp).padding(6.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (bmp != null) {
-                                    Image(
-                                        bitmap = bmp.asImageBitmap(),
-                                        contentDescription = icon.name,
-                                        contentScale = ContentScale.Fit,
-                                    )
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it; suppressed = null },
+                    placeholder = { Text("搜索图标名", fontSize = 13.sp, color = Muted) },
+                    leadingIcon = {
+                        Icon(Icons.Outlined.Search, contentDescription = null, tint = Muted, modifier = Modifier.size(20.dp))
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { commitSearch() }),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Box(Modifier.fillMaxSize().padding(top = 8.dp)) {
+                LazyColumn(
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(end = 26.dp, bottom = 8.dp),
+                ) {
+                    groupRows.forEach { (g, rows) ->
+                        stickyHeader(key = "hdr-${g.letter}") { LetterHeader(g.letter, bg = Bg) }
+                        rows.forEachIndexed { r, row ->
+                            item(key = "row-${g.letter}-$r") {
+                                Row(Modifier.fillMaxWidth()) {
+                                    row.forEach { icon ->
+                                        Box(Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+                                            val file = viewModel.iconFile(pack.id, icon.id)
+                                            val bmp = remember(icon.id) { decodeIconPng(file, 128) }
+                                            val adapted = pack.adaptations.any { it.iconId == icon.id }
+                                            val isHit = highlight == icon.name
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                modifier = Modifier
+                                                    .background(if (isHit) AccentSoft else Surface, RoundedCornerShape(16.dp))
+                                                    .then(
+                                                        if (isHit) {
+                                                            Modifier.border(2.dp, Accent, RoundedCornerShape(16.dp))
+                                                        } else {
+                                                            Modifier
+                                                        },
+                                                    )
+                                                    .clickable { actionFor = icon.id }
+                                                    .padding(vertical = 8.dp),
+                                            ) {
+                                                Box(Modifier.size(56.dp)) {
+                                                    Box(
+                                                        Modifier.size(56.dp).padding(6.dp),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        if (bmp != null) {
+                                                            Image(
+                                                                bitmap = bmp.asImageBitmap(),
+                                                                contentDescription = icon.name,
+                                                                contentScale = ContentScale.Fit,
+                                                            )
+                                                        }
+                                                    }
+                                                    // 已适配小绿点：该图标至少绑定了一条应用适配
+                                                    if (adapted) {
+                                                        Box(
+                                                            Modifier
+                                                                .align(Alignment.TopEnd)
+                                                                .padding(5.dp)
+                                                                .size(9.dp)
+                                                                .background(Success, CircleShape)
+                                                                .border(1.5.dp, Surface, CircleShape),
+                                                        )
+                                                    }
+                                                }
+                                                Text(
+                                                    icon.name,
+                                                    fontSize = 11.sp,
+                                                    color = Ink,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                                )
+                                                Text(
+                                                    if (adapted) "已适配 ✓" else " ",
+                                                    fontSize = 9.sp,
+                                                    color = Success,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                                 }
                             }
-                            // 已适配小绿点：该图标至少绑定了一条应用适配
-                            if (adapted) {
-                                Box(
-                                    Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(5.dp)
-                                        .size(9.dp)
-                                        .background(Success, CircleShape)
-                                        .border(1.5.dp, Surface, CircleShape),
+                        }
+                    }
+                }
+                // 底部让开「导入 PNG」FAB
+                LetterIndexRail(
+                    letters = groups.map { it.letter },
+                    scrollProgress = { listState.scrollFraction() },
+                    onRequestScroll = { listState.requestLetterIndexScroll(it) },
+                    itemIndex = { headerIndex[it] },
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(bottom = 92.dp)
+                        .width(26.dp),
+                )
+                // 搜索候选：屏幕底部简洁列表（缩略图 + 名称），点击跳转并收起键盘；不用下拉菜单
+                if (matches.isNotEmpty() && suppressed != query) {
+                    Column(
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(bottom = 20.dp)
+                            .background(Surface.copy(alpha = 0.97f), RoundedCornerShape(14.dp))
+                            .border(1.dp, Line, RoundedCornerShape(14.dp))
+                            .widthIn(max = 252.dp),
+                    ) {
+                        matches.forEach { name ->
+                            val item = iconsByName[name] ?: return@forEach
+                            val bmp = remember(item.id) { decodeIconPng(viewModel.iconFile(pack.id, item.id), 96) }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { jumpTo(name) }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                            ) {
+                                Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                                    if (bmp != null) {
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.size(30.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    name,
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = if (name == highlight) Accent else Ink,
+                                    modifier = Modifier.padding(start = 10.dp),
                                 )
                             }
                         }
-                        Text(
-                            icon.name,
-                            fontSize = 11.sp,
-                            color = Ink,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                        )
-                        Text(
-                            if (adapted) "已适配 ✓" else " ",
-                            fontSize = 9.sp,
-                            color = Success,
-                            maxLines = 1,
-                        )
                     }
                 }
             }
@@ -537,11 +733,17 @@ private fun AdaptTab(pack: Pack, viewModel: MainViewModel) {
     val pending by viewModel.pendingApps.collectAsStateWithLifecycle()
     var pickingIconFor by remember { mutableStateOf<AppInfo?>(null) }
     var removing by remember { mutableStateOf<Adaptation?>(null) }
+    // 已适配行点击：自定义适配信息弹窗预填当前项（可改信息，图标不动）；点图标缩略图/「图标」行直接换图标
+    var editingAdaptation by remember { mutableStateOf<Adaptation?>(null) }
     var pickerOpen by rememberSaveable { mutableStateOf(false) }
     var subTab by rememberSaveable(pack.id) { mutableIntStateOf(0) }
-    // 自定义适配（未安装应用）：先填包名信息，再挑图标
+    // 自定义适配（未安装应用）：先填包名信息，再挑图标（原两步流程）
     var showCustomDialog by remember { mutableStateOf(false) }
     var customTarget by remember { mutableStateOf<CustomTarget?>(null) }
+    // 待适配项点击：直接弹同一个信息弹窗，预填当前项内容（可改）
+    var pendingEditFor by remember { mutableStateOf<AppInfo?>(null) }
+    // 列表过滤：搜索当前显示的已适配/待适配内容（两个操作入口移到右下角 FAB）
+    var query by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) { viewModel.ensureAppsLoaded() }
 
@@ -553,6 +755,16 @@ private fun AdaptTab(pack: Pack, viewModel: MainViewModel) {
         BottomTab("待适配 (${pending.size})", Icons.Outlined.Schedule),
     )
 
+    // 已适配行「换图标」：本机装了按组件匹配走 AppInfo，否则按自定义目标走
+    fun rebindAdaptation(a: Adaptation) {
+        val matched = apps.firstOrNull { it.packageName == a.packageName && it.activity == a.activity }
+        if (matched != null) {
+            pickingIconFor = matched
+        } else {
+            customTarget = CustomTarget(a.packageName, a.activity, a.appLabel)
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         // 内容层：作为顶部玻璃 Tab 的采样背景
         Column(Modifier.fillMaxSize().layerBackdrop(subBackdrop).padding(horizontal = 20.dp)) {
@@ -560,42 +772,18 @@ private fun AdaptTab(pack: Pack, viewModel: MainViewModel) {
                 Text("适配管理", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Ink)
             }
 
-            // 两个明确操作：适配本机应用 / 自定义适配
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(AccentSoft, RoundedCornerShape(14.dp))
-                        .border(1.dp, Accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                        .clickable {
-                            viewModel.ensureAppsLoaded()
-                            pickerOpen = true
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Apps, contentDescription = null, tint = Accent, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("适配本机应用", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Accent)
-                    }
-                }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(Surface, RoundedCornerShape(14.dp))
-                        .border(1.dp, Line, RoundedCornerShape(14.dp))
-                        .clickable { showCustomDialog = true },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Edit, contentDescription = null, tint = Ink, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("自定义适配", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Ink)
-                    }
-                }
-            }
+            // 列表搜索：过滤当前显示的已适配/待适配内容
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("搜索应用名、包名", fontSize = 13.sp, color = Muted) },
+                leadingIcon = {
+                    Icon(Icons.Outlined.Search, contentDescription = null, tint = Muted, modifier = Modifier.size(20.dp))
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             Spacer(Modifier.height(64.dp)) // 12dp 间距 + 52dp 悬浮玻璃 Tab
 
@@ -603,20 +791,16 @@ private fun AdaptTab(pack: Pack, viewModel: MainViewModel) {
                 0 -> AdaptedList(
                     pack = pack,
                     apps = apps,
+                    query = query,
                     viewModel = viewModel,
-                    onRebind = { a ->
-                        val matched = apps.firstOrNull { it.packageName == a.packageName && it.activity == a.activity }
-                        if (matched != null) {
-                            pickingIconFor = matched
-                        } else {
-                            customTarget = CustomTarget(a.packageName, a.activity, a.appLabel)
-                        }
-                    },
+                    onRebind = ::rebindAdaptation,
+                    onEdit = { editingAdaptation = it },
                     onRemove = { removing = it },
                 )
                 else -> PendingList(
                     pending = pending,
-                    onClick = { pickingIconFor = it },
+                    query = query,
+                    onClick = { pendingEditFor = it },
                     onPickApps = { pickerOpen = true },
                 )
             }
@@ -630,6 +814,42 @@ private fun AdaptTab(pack: Pack, viewModel: MainViewModel) {
             backdrop = subBackdrop,
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 96.dp),
         )
+
+        // 右下角 FAB 对：自定义适配（次，小圆钮）/ 适配本机应用（主，大 FAB）
+        val fabLiquid by viewModel.useLiquidGlass.collectAsStateWithLifecycle()
+        val customFabInteraction = remember { MutableInteractionSource() }
+        val mainFabInteraction = remember { MutableInteractionSource() }
+        Row(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SmallFloatingActionButton(
+                onClick = { showCustomDialog = true },
+                interactionSource = customFabInteraction,
+                shape = CircleShape,
+                containerColor = Surface,
+                contentColor = Ink,
+                modifier = Modifier.fabLiquidPress(fabLiquid, customFabInteraction),
+            ) {
+                Icon(Icons.Outlined.Edit, contentDescription = "自定义适配")
+            }
+            FloatingActionButton(
+                onClick = {
+                    viewModel.ensureAppsLoaded()
+                    pickerOpen = true
+                },
+                interactionSource = mainFabInteraction,
+                shape = CircleShape,
+                containerColor = Accent,
+                contentColor = androidx.compose.ui.graphics.Color.White,
+                modifier = Modifier.fabLiquidPress(fabLiquid, mainFabInteraction),
+            ) {
+                Icon(Icons.Outlined.Apps, contentDescription = "适配本机应用")
+            }
+        }
     }
 
     // 本机应用多选弹窗：可搜索、可全选 → 加入待适配
@@ -661,7 +881,20 @@ private fun AdaptTab(pack: Pack, viewModel: MainViewModel) {
         )
     }
 
-    // 自定义包名：第一步填信息，第二步挑图标
+    // 待适配项点击：直接弹自定义适配的信息弹窗，预填当前项内容（可改）→ 下一步选图标
+    pendingEditFor?.let { app ->
+        CustomTargetDialog(
+            title = "编辑适配信息",
+            initial = CustomTarget(app.packageName, app.activity, app.label),
+            onConfirm = { t ->
+                pendingEditFor = null
+                customTarget = t
+            },
+            onDismiss = { pendingEditFor = null },
+        )
+    }
+
+    // 自定义包名：第一步填信息，第二步挑图标（原流程不变）
     if (showCustomDialog) {
         CustomTargetDialog(
             onConfirm = { target ->
@@ -685,6 +918,21 @@ private fun AdaptTab(pack: Pack, viewModel: MainViewModel) {
         )
     }
 
+    // 已适配行点击：自定义适配信息弹窗预填当前项（可改信息，图标不动），保存即写回
+    editingAdaptation?.let { a ->
+        CustomTargetDialog(
+            title = "编辑适配信息",
+            initial = CustomTarget(a.packageName, a.activity, a.appLabel),
+            confirmText = "保存",
+            onConfirm = { t ->
+                viewModel.updateAdaptationInfo(a.packageName, a.activity, t.packageName, t.activity, t.label)
+                editingAdaptation = null
+                toast(context, "已保存 ${t.label.ifBlank { t.packageName }}")
+            },
+            onDismiss = { editingAdaptation = null },
+        )
+    }
+
     // 解绑确认
     removing?.let { a ->
         AlertDialog(
@@ -704,151 +952,290 @@ private fun AdaptTab(pack: Pack, viewModel: MainViewModel) {
     }
 }
 
-/** 已适配列表：应用名 + 包名 + 绑定图标，点击行可改绑图标，右侧可解除。 */
+/** 已适配列表：按应用名拼音分组 + 右侧字母导航条；点击行弹信息编辑弹窗（预填可改，不动图标），点图标缩略图或「图标」行直接换图标，左滑露出解除。 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AdaptedList(
     pack: Pack,
     apps: List<AppInfo>,
+    query: String,
     viewModel: MainViewModel,
     onRebind: (Adaptation) -> Unit,
+    onEdit: (Adaptation) -> Unit,
     onRemove: (Adaptation) -> Unit,
 ) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-        if (pack.adaptations.isEmpty()) {
-            item { EmptyHint("还没有已适配的应用", "点击「适配本机应用」勾选应用加入待适配后再选图标") }
-        }
-        items(pack.adaptations, key = { "${it.iconId}-${it.packageName}-${it.activity}" }) { a ->
-            val iconName = pack.icons.firstOrNull { it.id == a.iconId }?.name ?: a.iconId
-            val boundApp = apps.firstOrNull { it.packageName == a.packageName }
-            val boundIconFile = viewModel.iconFile(pack.id, a.iconId)
-            val boundBmp = remember(a.iconId) { decodeIconPng(boundIconFile, 64) }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Surface, RoundedCornerShape(14.dp))
-                    .clickable { onRebind(a) }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier.size(40.dp).background(Bg, RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (boundApp?.icon != null) {
-                        Image(
-                            bitmap = boundApp.icon.asImageBitmap(),
-                            contentDescription = a.appLabel,
-                            modifier = Modifier.size(30.dp),
-                        )
-                    } else {
-                        Text(
-                            (a.appLabel.ifBlank { a.packageName }).firstOrNull()?.uppercase() ?: "?",
-                            fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Muted,
-                        )
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(a.appLabel.ifBlank { a.packageName }, fontSize = 14.sp, color = Ink, maxLines = 1)
-                    Text(
-                        a.packageName,
-                        fontSize = 11.sp, color = Muted, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                    Text(
-                        "图标：${iconName} ›",
-                        fontSize = 11.sp, color = Accent, maxLines = 1,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-                Box(
-                    Modifier.size(36.dp).background(Bg, RoundedCornerShape(9.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (boundBmp != null) {
-                        Image(
-                            bitmap = boundBmp.asImageBitmap(),
-                            contentDescription = iconName,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(30.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "解除",
-                    fontSize = 12.sp, color = Muted,
-                    modifier = Modifier.clickable { onRemove(a) },
-                )
+    // 搜索过滤：应用名 / 包名 / 绑定的图标名
+    val filtered = remember(pack.adaptations, query) {
+        val q = query.trim()
+        if (q.isEmpty()) {
+            pack.adaptations
+        } else {
+            pack.adaptations.filter { a ->
+                a.appLabel.contains(q, ignoreCase = true) ||
+                    a.packageName.contains(q, ignoreCase = true) ||
+                    (pack.icons.firstOrNull { it.id == a.iconId }?.name?.contains(q, ignoreCase = true) ?: false)
             }
         }
     }
+    val groups = remember(filtered) {
+        groupByLetter(filtered) { it.appLabel.ifBlank { it.packageName } }
+    }
+    val listState = rememberLazyListState()
+    // 字母 → LazyColumn 条目下标（每组 = 1 个 sticky 头 + N 行）
+    val headerIndex = remember(groups) {
+        buildMap {
+            var idx = 0
+            groups.forEach { g -> put(g.letter, idx); idx += g.items.size + 1 }
+        }
+    }
+    Box(Modifier.fillMaxSize().padding(top = 8.dp)) {
+        LazyColumn(
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(end = 24.dp),
+        ) {
+            if (groups.isEmpty()) {
+                item {
+                    if (query.isNotBlank()) {
+                        EmptyHint("没有匹配「${query.trim()}」的结果", "换个关键词试试")
+                    } else {
+                        EmptyHint("还没有已适配的应用", "点右下角「适配本机应用」勾选应用加入待适配后再选图标")
+                    }
+                }
+            }
+            groups.forEach { g ->
+                stickyHeader(key = "hdr-${g.letter}") { LetterHeader(g.letter) }
+                items(g.items, key = { "${it.iconId}-${it.packageName}-${it.activity}" }) { a ->
+                    val iconName = pack.icons.firstOrNull { it.id == a.iconId }?.name ?: a.iconId
+                    val boundApp = apps.firstOrNull { it.packageName == a.packageName }
+                    val boundIconFile = viewModel.iconFile(pack.id, a.iconId)
+                    val boundBmp = remember(a.iconId) { decodeIconPng(boundIconFile, 64) }
+                    // 应用原始图标：本机应用列表是异步加载的（几百个应用取图标要几秒），
+                    // 没就绪时不再退化成字母占位——直接同步查 PackageManager 兜底
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    val originalIcon = remember(a.packageName) {
+                        boundApp?.icon ?: try {
+                            context.packageManager.getApplicationIcon(a.packageName).toBitmap(72, 72)
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                    // 左滑露出解除按钮：滑动只露按钮、可划回隐藏，点按钮才解除（不弹确认框）
+                    val deleteRevealPx = with(androidx.compose.ui.platform.LocalDensity.current) { 76.dp.toPx() }
+                    val swipeOffset = remember { Animatable(0f) }
+                    val swipeScope = rememberCoroutineScope()
+                    fun settleSwipe() {
+                        val target = if (swipeOffset.targetValue < -deleteRevealPx / 2) -deleteRevealPx else 0f
+                        swipeScope.launch { swipeOffset.animateTo(target, spring(stiffness = Spring.StiffnessMedium)) }
+                    }
+                    Box(Modifier.fillMaxWidth().clipToBounds()) {
+                        // 底层解除按钮（行闭合时被内容层盖住）
+                        Box(
+                            Modifier
+                                .matchParentSize()
+                                .background(androidx.compose.ui.graphics.Color(0xFFB3261E), RoundedCornerShape(14.dp))
+                                .clickable {
+                                    viewModel.unbind(a)
+                                    toast(context, "已解除 ${a.appLabel.ifBlank { a.packageName }}")
+                                },
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Outlined.Delete, contentDescription = "解除", tint = androidx.compose.ui.graphics.Color.White, modifier = Modifier.size(20.dp))
+                                Text("解除", fontSize = 11.sp, color = androidx.compose.ui.graphics.Color.White, modifier = Modifier.padding(top = 2.dp))
+                            }
+                        }
+                        Row(
+                            Modifier
+                                .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
+                                .fillMaxWidth()
+                                .background(Surface, RoundedCornerShape(14.dp))
+                                .pointerInput(a) {
+                                    detectHorizontalDragGestures(
+                                        onDragEnd = { settleSwipe() },
+                                        onDragCancel = { settleSwipe() },
+                                    ) { change, dragAmount ->
+                                        change.consume()
+                                        swipeScope.launch {
+                                            swipeOffset.snapTo((swipeOffset.value + dragAmount).coerceIn(-deleteRevealPx, 0f))
+                                        }
+                                    }
+                                }
+                                .clickable { onEdit(a) }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                        Box(
+                            Modifier.size(40.dp).background(Bg, RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (originalIcon != null) {
+                                Image(
+                                    bitmap = originalIcon.asImageBitmap(),
+                                    contentDescription = a.appLabel,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            } else {
+                                Text(
+                                    (a.appLabel.ifBlank { a.packageName }).firstOrNull()?.uppercase() ?: "?",
+                                    fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Muted,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(a.appLabel.ifBlank { a.packageName }, fontSize = 14.sp, color = Ink, maxLines = 1)
+                            Text(
+                                a.packageName,
+                                fontSize = 11.sp, color = Muted, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                            Text(
+                                "图标：${iconName} ›",
+                                fontSize = 11.sp, color = Accent, maxLines = 1,
+                                modifier = Modifier
+                                    .padding(top = 2.dp)
+                                    .clickable { onRebind(a) },
+                            )
+                        }
+                        // 右侧绑定图标缩略图：点击直接换图标（整行点击是编辑信息）
+                        Box(
+                            Modifier
+                                .size(36.dp)
+                                .background(Bg, RoundedCornerShape(9.dp))
+                                .clickable { onRebind(a) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (boundBmp != null) {
+                                Image(
+                                    bitmap = boundBmp.asImageBitmap(),
+                                    contentDescription = iconName,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
+                        }
+                    }
+                    }
+                }
+            }
+        }
+        LetterIndexRail(
+            letters = groups.map { it.letter },
+            scrollProgress = { listState.scrollFraction() },
+onRequestScroll = { listState.requestLetterIndexScroll(it) },
+            itemIndex = { headerIndex[it] },
+            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(bottom = 92.dp).width(24.dp),
+        )
+    }
 }
 
-/** 待适配列表：点击条目即可为其选择包内图标，完成后移入「已适配」。 */
+/** 待适配列表：按应用名拼音分组 + 右侧字母导航条，点击条目即可为其选择包内图标，完成后移入「已适配」。 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PendingList(
     pending: List<AppInfo>,
+    query: String,
     onClick: (AppInfo) -> Unit,
     onPickApps: () -> Unit,
 ) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-        if (pending.isEmpty()) {
-            item {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(top = 32.dp)) {
-                    Text("待适配列表为空", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ink)
-                    Text("点击「适配本机应用」勾选要适配的应用", fontSize = 13.sp, color = Muted, modifier = Modifier.padding(top = 6.dp))
-                    TextButton(onClick = onPickApps, modifier = Modifier.padding(top = 8.dp)) {
-                        Text("适配本机应用", color = Accent, fontSize = 14.sp)
-                    }
-                }
-            }
-        }
-        items(pending, key = ::appKey) { app ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Surface, RoundedCornerShape(14.dp))
-                    .clickable { onClick(app) }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier.size(40.dp).background(Bg, RoundedCornerShape(10.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (app.icon != null) {
-                        Image(
-                            bitmap = app.icon.asImageBitmap(),
-                            contentDescription = app.label,
-                            modifier = Modifier.size(30.dp),
-                        )
-                    } else {
-                        Text(
-                            app.label.firstOrNull()?.uppercase() ?: "?",
-                            fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Muted,
-                        )
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(app.label, fontSize = 14.sp, color = Ink, maxLines = 1)
-                    Text(
-                        app.packageName,
-                        fontSize = 11.sp, color = Muted, maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-                Text("选图标 ›", fontSize = 12.sp, color = Accent)
+    // 搜索过滤：应用名 / 包名
+    val filtered = remember(pending, query) {
+        val q = query.trim()
+        if (q.isEmpty()) {
+            pending
+        } else {
+            pending.filter {
+                it.label.contains(q, ignoreCase = true) || it.packageName.contains(q, ignoreCase = true)
             }
         }
     }
+    val groups = remember(filtered) { groupByLetter(filtered) { it.label } }
+    val listState = rememberLazyListState()
+    // 字母 → LazyColumn 条目下标（每组 = 1 个 sticky 头 + N 行）
+    val headerIndex = remember(groups) {
+        buildMap {
+            var idx = 0
+            groups.forEach { g -> put(g.letter, idx); idx += g.items.size + 1 }
+        }
+    }
+    Box(Modifier.fillMaxSize().padding(top = 8.dp)) {
+        LazyColumn(
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(end = 24.dp),
+        ) {
+            if (groups.isEmpty()) {
+                item {
+                    if (query.isNotBlank()) {
+                        EmptyHint("没有匹配「${query.trim()}」的结果", "换个关键词试试")
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(top = 32.dp)) {
+                            Text("待适配列表为空", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ink)
+                            Text("点右下角「适配本机应用」勾选要适配的应用", fontSize = 13.sp, color = Muted, modifier = Modifier.padding(top = 6.dp))
+                            TextButton(onClick = onPickApps, modifier = Modifier.padding(top = 8.dp)) {
+                                Text("适配本机应用", color = Accent, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            groups.forEach { g ->
+                stickyHeader(key = "hdr-${g.letter}") { LetterHeader(g.letter) }
+                items(g.items, key = ::appKey) { app ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(Surface, RoundedCornerShape(14.dp))
+                            .clickable { onClick(app) }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier.size(40.dp).background(Bg, RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (app.icon != null) {
+                                Image(
+                                    bitmap = app.icon.asImageBitmap(),
+                                    contentDescription = app.label,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            } else {
+                                Text(
+                                    app.label.firstOrNull()?.uppercase() ?: "?",
+                                    fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Muted,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(app.label, fontSize = 14.sp, color = Ink, maxLines = 1)
+                            Text(
+                                app.packageName,
+                                fontSize = 11.sp, color = Muted, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+                        Text("适配 ›", fontSize = 12.sp, color = Accent)
+                    }
+                }
+            }
+        }
+        LetterIndexRail(
+            letters = groups.map { it.letter },
+            scrollProgress = { listState.scrollFraction() },
+onRequestScroll = { listState.requestLetterIndexScroll(it) },
+            itemIndex = { headerIndex[it] },
+            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(bottom = 92.dp).width(24.dp),
+        )
+    }
 }
 
-/** 应用多选弹窗：可搜索、可全选，勾选后一次性加入「待适配」。 */
-@OptIn(ExperimentalMaterial3Api::class)
+/** 应用多选弹窗：可搜索、可全选，勾选后一次性加入「待适配」。列表按拼音分组 + 右侧字母导航条。 */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun AppPickerDialog(
     apps: List<AppInfo>,
@@ -864,6 +1251,15 @@ private fun AppPickerDialog(
     }
     val selectedApps = apps.filter { appKey(it) in selected }
     val allFilteredSelected = filtered.isNotEmpty() && filtered.all { appKey(it) in selected }
+    val groups = remember(filtered) { groupByLetter(filtered) { it.label } }
+    val listState = rememberLazyListState()
+    // 字母 → LazyColumn 条目下标（每组 = 1 个 sticky 头 + N 行）
+    val headerIndex = remember(groups) {
+        buildMap {
+            var idx = 0
+            groups.forEach { g -> put(g.letter, idx); idx += g.items.size + 1 }
+        }
+    }
 
     // 打开即展开到内容高度；外层限制约 86% 屏高（既够高又不至于全屏），列表自适应剩余空间
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -935,63 +1331,79 @@ private fun AppPickerDialog(
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     ) { Text("加入待适配 (${selectedApps.size})", fontSize = 13.sp) }
                 }
-                LazyColumn(
-                    modifier = Modifier
+                Box(
+                    Modifier
                         .fillMaxWidth()
                         .weight(1f)
                         .padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                if (filtered.isEmpty()) {
-                    item {
-                        EmptyHint(
-                            if (apps.isEmpty()) "没有可添加的应用" else "没有匹配的应用",
-                            if (apps.isEmpty()) "应用均已加入待适配或已完成适配" else "换个关键词试试，支持应用名与包名",
-                        )
-                    }
-                }
-                items(filtered, key = ::appKey) { app ->
-                    val key = appKey(app)
-                    val checked = key in selected
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                selected = if (checked) selected - key else selected + key
-                            }
-                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        contentPadding = PaddingValues(end = 22.dp),
                     ) {
-                        Checkbox(checked = checked, onCheckedChange = null)
-                        Box(
-                            Modifier.size(36.dp).background(Bg, RoundedCornerShape(9.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (app.icon != null) {
-                                Image(
-                                    bitmap = app.icon.asImageBitmap(),
-                                    contentDescription = app.label,
-                                    modifier = Modifier.size(28.dp),
-                                )
-                            } else {
-                                Text(
-                                    app.label.firstOrNull()?.uppercase() ?: "?",
-                                    fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Muted,
+                        if (groups.isEmpty()) {
+                            item {
+                                EmptyHint(
+                                    if (apps.isEmpty()) "没有可添加的应用" else "没有匹配的应用",
+                                    if (apps.isEmpty()) "应用均已加入待适配或已完成适配" else "换个关键词试试，支持应用名与包名",
                                 )
                             }
                         }
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(app.label, fontSize = 14.sp, color = Ink, maxLines = 1)
-                            Text(
-                                app.packageName,
-                                fontSize = 11.sp, color = Muted, maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                        groups.forEach { g ->
+                            stickyHeader(key = "hdr-${g.letter}") { LetterHeader(g.letter, bg = Surface) }
+                            items(g.items, key = ::appKey) { app ->
+                                val key = appKey(app)
+                                val checked = key in selected
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            selected = if (checked) selected - key else selected + key
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Checkbox(checked = checked, onCheckedChange = null)
+                                    Box(
+                                        Modifier.size(36.dp).background(Bg, RoundedCornerShape(9.dp)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (app.icon != null) {
+                                            Image(
+                                                bitmap = app.icon.asImageBitmap(),
+                                                contentDescription = app.label,
+                                                modifier = Modifier.size(28.dp),
+                                            )
+                                        } else {
+                                            Text(
+                                                app.label.firstOrNull()?.uppercase() ?: "?",
+                                                fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Muted,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(app.label, fontSize = 14.sp, color = Ink, maxLines = 1)
+                                        Text(
+                                            app.packageName,
+                                            fontSize = 11.sp, color = Muted, maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
+                    LetterIndexRail(
+                        letters = groups.map { it.letter },
+                        scrollProgress = { listState.scrollFraction() },
+onRequestScroll = { listState.requestLetterIndexScroll(it) },
+                        itemIndex = { headerIndex[it] },
+                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(24.dp),
+                    )
                 }
-            }
         }
     }
 }
@@ -1013,32 +1425,14 @@ private fun PickIconDialog(
             if (pack.icons.isEmpty()) {
                 Text("包内还没有图标，请先在「图标」页导入。", color = Muted, fontSize = 13.sp)
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(4),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.height(260.dp),
-                ) {
-                    items(pack.icons, key = { it.id }) { icon ->
-                        val file = viewModel.iconFile(pack.id, icon.id)
-                        val bmp = remember(icon.id) { decodeIconPng(file, 96) }
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.clickable { onPicked(icon) },
-                        ) {
-                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                                if (bmp != null) {
-                                    Image(
-                                        bitmap = bmp.asImageBitmap(),
-                                        contentDescription = icon.name,
-                                        contentScale = ContentScale.Fit,
-                                    )
-                                }
-                            }
-                            Text(icon.name, fontSize = 10.sp, color = Ink, maxLines = 1)
-                        }
-                    }
-                }
+                // 点图标立即返回（换图标的快捷路径）
+                IconPickerGrid(
+                    pack = pack,
+                    viewModel = viewModel,
+                    selectedId = null,
+                    height = 260.dp,
+                    onSelect = onPicked,
+                )
             }
         },
         confirmButton = {},
@@ -1055,15 +1449,18 @@ private data class CustomTarget(
     val label: String,
 )
 
-/** 自定义包名对话框：包名必填（格式校验），应用名与 Activity 可选。 */
+/** 自定义包名信息对话框（手动添加 / 待适配项编辑共用）：包名必填（格式校验），应用名与启动 Activity 可选；传入 initial 时预填当前项内容。确认后由调用方进入选图标。 */
 @Composable
 private fun CustomTargetDialog(
+    title: String = "手动添加适配",
+    initial: CustomTarget? = null,
+    confirmText: String = "下一步，选图标",
     onConfirm: (CustomTarget) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var pkg by rememberSaveable { mutableStateOf("") }
-    var label by rememberSaveable { mutableStateOf("") }
-    var activity by rememberSaveable { mutableStateOf("") }
+    var pkg by rememberSaveable { mutableStateOf(initial?.packageName ?: "") }
+    var label by rememberSaveable { mutableStateOf(initial?.label ?: "") }
+    var activity by rememberSaveable { mutableStateOf(initial?.activity ?: "") }
     var showPkgError by rememberSaveable { mutableStateOf(false) }
     // Java 包名格式：字母开头、点分段、段字母开头，如 com.example.app
     val pkgRegex = remember { Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$") }
@@ -1075,7 +1472,7 @@ private fun CustomTargetDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("手动添加适配", fontSize = 17.sp, color = Ink) },
+        title = { Text(title, fontSize = 17.sp, color = Ink) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -1108,7 +1505,7 @@ private fun CustomTargetDialog(
                 OutlinedTextField(
                     value = activity,
                     onValueChange = { activity = it },
-                    label = { Text("Activity") },
+                    label = { Text("启动 Activity") },
                     placeholder = { Text("默认使用 包名.MainActivity", fontSize = 13.sp, color = Muted) },
                     singleLine = true,
                     colors = tfColors,
@@ -1123,12 +1520,84 @@ private fun CustomTargetDialog(
                 } else {
                     showPkgError = true
                 }
-            }) { Text("下一步，选图标", color = Accent) }
+            }) { Text(confirmText, color = Accent) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("取消", color = Muted) }
         },
     )
+}
+
+/** 包内图标选择网格（拼音分组 + 右缘导航）：PickIconDialog / CustomAdaptDialog 共用；selectedId 用于选中高亮。 */
+@Composable
+private fun IconPickerGrid(
+    pack: Pack,
+    viewModel: MainViewModel,
+    selectedId: String?,
+    height: Dp,
+    onSelect: (IconItem) -> Unit,
+) {
+    val groups = remember(pack.icons) { groupByLetter(pack.icons) { it.name } }
+    val listState = rememberLazyGridState()
+    val headerIndex = remember(groups) {
+        buildMap {
+            var idx = 0
+            groups.forEach { g -> put(g.letter, idx); idx += g.items.size + 1 }
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth().height(height)) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            state = listState,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(end = 24.dp),
+        ) {
+            groups.forEach { g ->
+                item(key = "hdr-${g.letter}", span = { GridItemSpan(maxLineSpan) }) {
+                    LetterHeader(g.letter, bg = Surface)
+                }
+                items(g.items, key = { it.id }) { icon ->
+                    val file = viewModel.iconFile(pack.id, icon.id)
+                    val bmp = remember(icon.id) { decodeIconPng(file, 96) }
+                    val isSel = icon.id == selectedId
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .then(
+                                if (isSel) {
+                                    Modifier.border(2.dp, Accent, RoundedCornerShape(10.dp))
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clickable { onSelect(icon) },
+                    ) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = icon.name,
+                                    contentScale = ContentScale.Fit,
+                                )
+                            }
+                        }
+                        Text(icon.name, fontSize = 10.sp, color = Ink, maxLines = 1)
+                    }
+                }
+            }
+        }
+        LetterIndexRail(
+            letters = groups.map { it.letter },
+            scrollProgress = { listState.scrollFraction() },
+            onRequestScroll = { listState.requestLetterIndexScroll(it) },
+            itemIndex = { headerIndex[it] },
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(24.dp),
+        )
+    }
 }
 
 // ============================== 外观 Tab ====================================
