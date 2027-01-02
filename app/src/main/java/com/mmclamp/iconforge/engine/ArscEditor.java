@@ -5,7 +5,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Editor for resources.arsc (ResTable).
@@ -303,6 +306,31 @@ final class ArscEditor {
             }
         }
         return null;
+    }
+
+    /**
+     * Read-only map of "entry name → file path" for one resource type (simple
+     * TYPE_STRING entries; first configuration wins per name). Import uses this
+     * when resource-path obfuscation flattened res/drawable-x/name.png into
+     * res/X.png and the only name→file mapping left is resources.arsc itself.
+     */
+    static Map<String, String> fileEntriesOfType(byte[] b, String typeName) throws IOException {
+        ArscEditor ed = parse(b);
+        int id = ed.typeId(typeName);
+        if (id < 0) return Collections.emptyMap();
+        Map<String, String> out = new LinkedHashMap<>();
+        for (TypeChunk tc : ed.typeChunks(id)) {
+            for (byte[] e : tc.entries) {
+                if (e == null || e.length < 16 || (Bin.u16(e, 2) & (FLAG_COMPLEX | FLAG_COMPACT)) != 0
+                        || (e[11] & 0xFF) != VALUE_TYPE_STRING) continue;
+                String name = ed.entryKeyName(e);
+                String path = ed.globalPool.get(Bin.u32(e, 12));
+                if (name != null && path != null && !out.containsKey(name)) {
+                    out.put(name, path);
+                }
+            }
+        }
+        return out;
     }
 
     /**

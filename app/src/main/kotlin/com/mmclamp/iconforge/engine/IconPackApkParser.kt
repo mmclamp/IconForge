@@ -10,6 +10,9 @@ import java.util.zip.ZipInputStream
  * 图标包 APK 是社区通用格式：drawable PNG 图标 + res/xml/appfilter.xml 适配清单。
  * 只用 JDK 自带的 Zip + 正则抽取属性，不依赖 Android 运行时，
  * 本地 JVM 单测可直接构造 zip 验证。
+ *
+ * 部分发布版 APK 做了资源路径混淆（res/drawable-x/name.png 被压平成 res/X.png），
+ * 此时回退用 resources.arsc 的「资源名 → 文件路径」映射按 appfilter 引用定位图标。
  */
 object IconPackApkParser {
 
@@ -41,13 +44,16 @@ object IconPackApkParser {
         val best = LinkedHashMap<String, Int>()       // 资源名 → 当前最优密度分
         val pngs = HashMap<String, ByteArray>()       // 资源名 → PNG 字节
         var appfilterBytes: ByteArray? = null
+        var arscBytes: ByteArray? = null
 
         ZipInputStream(ByteArrayInputStream(apk)).use { zip ->
             var entry: ZipEntry? = zip.nextEntry
             while (entry != null) {
                 val path = entry.name
                 if (!entry.isDirectory) {
-                    if (path.endsWith("appfilter.xml")) {
+                    if (path == "resources.arsc") {
+                        arscBytes = zip.readBytes()
+                    } else if (path.endsWith("appfilter.xml")) {
                         appfilterBytes = zip.readBytes()
                     } else {
                         parseDrawablePath(path)?.let { name ->
@@ -63,6 +69,45 @@ object IconPackApkParser {
                     }
                 }
                 entry = zip.nextEntry
+            }
+        }
+
+        // 回退：AGP 资源路径混淆（aapt2 optimize）会把 res/drawable-x/name.png 压平成
+        // res/X.png，上面的目录扫描一无所获。此时按 appfilter 引用的 drawable 名，
+        // 经 resources.arsc 的「资源名 → 文件路径」映射定位 PNG；只取引用到的名字，
+        // 顺带排除打进包里的 appcompat 等无关 drawable。arsc 解析不了时保持原失败。
+        if (pngs.isEmpty()) {
+            val arsc = arscBytes
+            val referenced = appfilterBytes?.let { parseAppfilter(it) }
+                ?.mapTo(HashSet()) { it.drawable }
+                .orEmpty()
+            if (arsc != null && referenced.isNotEmpty()) {
+                val wanted = try {
+                    ArscEditor.fileEntriesOfType(arsc, "drawable")
+                } catch (_: Exception) {
+                    emptyMap()
+                }
+                val byPath = LinkedHashMap<String, MutableList<String>>()  // zip 路径 → 资源名（不同名可能同文件）
+                for ((name, path) in wanted) {
+                    if (name in referenced && path.startsWith("res/") &&
+                        path.endsWith(".png") && !path.endsWith(".9.png")
+                    ) {
+                        byPath.getOrPut(path) { mutableListOf() }.add(name)
+                    }
+                }
+                ZipInputStream(ByteArrayInputStream(apk)).use { zip ->
+                    var entry: ZipEntry? = zip.nextEntry
+                    while (entry != null) {
+                        val names = if (entry.isDirectory) null else byPath.remove(entry.name)
+                        if (names != null) {
+                            val bytes = zip.readBytes()
+                            if (isPng(bytes)) {
+                                for (name in names) pngs[name] = bytes
+                            }
+                        }
+                        entry = zip.nextEntry
+                    }
+                }
             }
         }
 
